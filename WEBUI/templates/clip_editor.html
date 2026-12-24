@@ -4,7 +4,7 @@
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>{{ _('Clip Editor') }} - {{ filename }}</title>
-    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/noUiSlider/15.7.1/nouislider.min.css">
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/noUiSlider/15.7.1/nouislider.min.css" integrity="sha384-PSZaVsyG9jDu8hFaSJev5s/9poIJlX7cuxSGdqCgXRHpo2DzIaZAyCd2rG/DJJmV" crossorigin="anonymous">
     {% include 'components/styles.html' %}
   </head>
   <body class="page-clip-editor {{ theme_class }} ns-platform">
@@ -112,8 +112,8 @@ async function shareClip(filename) {
       </div>
     </div>
     
-    <script src="https://cdnjs.cloudflare.com/ajax/libs/noUiSlider/15.7.1/nouislider.min.js"></script>
-    {% if is_live %}<script src="https://cdn.jsdelivr.net/npm/hls.js@1"></script>{% endif %}
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/noUiSlider/15.7.1/nouislider.min.js" integrity="sha384-/gBUOLHADjY2rp6bHB0IyW9AC28q4OsnirJScje4l1crgYW7Qarx3dH8zcqcUgmy" crossorigin="anonymous"></script>
+    {% if is_live %}<script src="https://cdn.jsdelivr.net/npm/hls.js@1.7.5/dist/hls.min.js" integrity="sha384-OYXwUsBNRex9vwWB4Qxhv5BJQXmysScivKT6Q/AC3xiCOcczxtUcVMrTZ4DbM7M2" crossorigin="anonymous"></script>{% endif %}
     <script src="{{ url_for('static', filename='hls_support.js', v=ASSET_VERSION) }}"></script>
     <script nonce="{{ csp_nonce() }}">
       const vPlayer = document.getElementById('vodPlayer');

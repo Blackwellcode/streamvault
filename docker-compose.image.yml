@@ -1,6 +1,9 @@
 # Run StreamVault from the published image, without a clone of the repository:
-#   VOD_USER, VOD_PASS and VOD_SECRET_KEY go into a .env file next to this file.
 #   docker compose -f docker-compose.image.yml up -d
+#   docker exec streamvault cat /app/config/password
+# Sign in at http://localhost:8090 as "vaultadmin". To choose the credentials
+# yourself, set VOD_USER, VOD_PASS and VOD_SECRET_KEY in a .env file next to
+# this file.
 services:
   streamvault:
     image: ghcr.io/blackwellcode/streamvault:${STREAMVAULT_VERSION:-latest}
@@ -12,13 +15,14 @@ services:
       - "8090:80"
     volumes:
       - ./data:/app/data
+      - config:/app/config
     tmpfs:
       # Live segments stay in memory.
       - /app/.hls_live:size=512m,mode=0755
     environment:
-      - VOD_USER=${VOD_USER:?set VOD_USER in .env}
-      - VOD_PASS=${VOD_PASS:?set VOD_PASS in .env}
-      - VOD_SECRET_KEY=${VOD_SECRET_KEY:?set VOD_SECRET_KEY in .env}
+      - VOD_USER=${VOD_USER:-vaultadmin}
+      - VOD_PASS=${VOD_PASS:-}
+      - VOD_SECRET_KEY=${VOD_SECRET_KEY:-}
       # Must own ./data on the host (id -u).
       - APP_UID=${APP_UID:-1000}
       - STORAGE_ENCRYPTION_KEY=${STORAGE_ENCRYPTION_KEY:-}
@@ -27,3 +31,6 @@ services:
       - VOD_PUBLIC_BASE=${VOD_PUBLIC_BASE:-}
       - LIVE_TWITCH_EMBED=${LIVE_TWITCH_EMBED:-false}
       - LIVEBOT_ENABLED=${LIVEBOT_ENABLED:-true}
+
+volumes:
+  config:

@@ -33,9 +33,11 @@ ENV PYTHONPATH=/app \
     VOD_USE_X_ACCEL=true \
     LIVE_HLS_DIR=/app/.hls_live \
     LIVEBOT_HOST=127.0.0.1 \
+    VOD_SECURE_COOKIES=false \
     APP_UID=1000
 
-VOLUME ["/app/data"]
+# /app/config holds the credentials generated on the first start.
+VOLUME ["/app/data", "/app/config"]
 EXPOSE 80
 # Recordings need time to be finalized: run with --stop-timeout 75.
 HEALTHCHECK --interval=30s --timeout=5s --start-period=40s CMD curl -fsS http://127.0.0.1/login > /dev/null || exit 1

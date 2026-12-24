@@ -21,11 +21,21 @@ jobs:
       - name: Build
         run: docker build -t streamvault:test .
 
-      - name: Refuses to start without credentials
+      - name: First start generates credentials and keeps them
         run: |
-          set +e
-          docker run --rm streamvault:test > out.txt 2>&1
-          test $? = 64 && grep -q 'set VOD_USER' out.txt
+          docker run -d --name first -p 8091:80 -v first-config:/app/config streamvault:test
+          for _ in $(seq 60); do curl -fsS http://localhost:8091/login > /dev/null 2>&1 && break; sleep 1; done
+          curl -fsS http://localhost:8091/login > /dev/null
+          before=$(docker exec first cat /app/config/password)
+          test "${#before}" = 32
+          test "$(docker exec first stat -c %a:%u /app/config)" = "700:0"
+          if docker exec -u streamvault first cat /app/config/password; then echo "readable by the service user"; exit 1; fi
+          if docker logs first 2>&1 | grep -qF "$before"; then echo "password in the log"; exit 1; fi
+          docker rm -f first
+          docker run -d --name first -v first-config:/app/config streamvault:test
+          sleep 3
+          test "$(docker exec first cat /app/config/password)" = "$before"
+          docker rm -f first
 
       - name: Start
         run: |

@@ -3,13 +3,34 @@
 # privileges; every StreamVault program runs as the user "streamvault".
 set -eu
 
-for name in VOD_USER VOD_PASS VOD_SECRET_KEY; do
-    eval "value=\${$name:-}"
-    if [ -z "$value" ]; then
-        echo "StreamVault: set $name (VOD_USER must not be \"admin\"; VOD_SECRET_KEY: openssl rand -hex 32)." >&2
-        exit 64
+# First start without credentials: generate random ones and keep them in the
+# config volume. The directory is readable by root only; the programs get the
+# values through their environment.
+CONFIG_DIR="${STREAMVAULT_CONFIG_DIR:-/app/config}"
+umask 077
+mkdir -p "$CONFIG_DIR"
+chmod 700 "$CONFIG_DIR"
+
+stored_secret() { # <file name> <number of random bytes>
+    if [ ! -s "$CONFIG_DIR/$1" ]; then
+        od -An -N"$2" -tx1 /dev/urandom | tr -d ' \n' > "$CONFIG_DIR/$1.tmp"
+        [ "$(wc -c < "$CONFIG_DIR/$1.tmp")" -eq $(($2 * 2)) ] || return 1
+        mv "$CONFIG_DIR/$1.tmp" "$CONFIG_DIR/$1"
     fi
-done
+    cat "$CONFIG_DIR/$1"
+}
+
+VOD_USER="${VOD_USER:-vaultadmin}"
+if [ -z "${VOD_SECRET_KEY:-}" ]; then
+    VOD_SECRET_KEY="$(stored_secret secret_key 32)"
+fi
+if [ -z "${VOD_PASS:-}" ]; then
+    VOD_PASS="$(stored_secret password 16)"
+    echo "StreamVault: sign in as \"$VOD_USER\" with the generated password. Show it with:"
+    echo "  docker exec streamvault cat $CONFIG_DIR/password"
+fi
+export VOD_USER VOD_PASS VOD_SECRET_KEY
+umask 022
 
 case "$APP_UID" in
     '' | *[!0-9]* | 0)

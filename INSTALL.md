@@ -627,6 +627,6 @@ python -c "import secrets; print('VOD_PASS=' + secrets.token_urlsafe(24))"
 python -c "import secrets; print('VOD_SECRET_KEY=' + secrets.token_hex(32))"
 
 # Start WebUI server
-python WEBUI/webui.py --port 8080
+python -m WEBUI.webui --port 8080
 ```
 Open `http://localhost:8080/login` and log in with the credentials set in your `.env`.

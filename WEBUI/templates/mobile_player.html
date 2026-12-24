@@ -136,7 +136,7 @@
   </div>
 
   {% include 'components/js_i18n.html' %}
-  <script src="https://cdn.jsdelivr.net/npm/hls.js@1" defer></script>
+  <script src="https://cdn.jsdelivr.net/npm/hls.js@1.7.5/dist/hls.min.js" integrity="sha384-OYXwUsBNRex9vwWB4Qxhv5BJQXmysScivKT6Q/AC3xiCOcczxtUcVMrTZ4DbM7M2" crossorigin="anonymous" defer></script>
   <script src="{{ url_for('static', filename='hls_support.js', v=ASSET_VERSION) }}" defer></script>
   <script src="{{ url_for('static', filename='media_session.js', v=ASSET_VERSION) }}" defer></script>
   <script src="{{ url_for('static', filename='mobile_landscape_chat.js', v=ASSET_VERSION) }}" defer></script>

@@ -289,7 +289,7 @@
     </div>
     {% endif %}
     {% include 'components/js_i18n.html' %}
-    {% if hls_ready %}<script src="https://cdn.jsdelivr.net/npm/hls.js@1"></script>{% endif %}
+    {% if hls_ready %}<script src="https://cdn.jsdelivr.net/npm/hls.js@1.7.5/dist/hls.min.js" integrity="sha384-OYXwUsBNRex9vwWB4Qxhv5BJQXmysScivKT6Q/AC3xiCOcczxtUcVMrTZ4DbM7M2" crossorigin="anonymous"></script>{% endif %}
     <script src="{{ url_for('static', filename='hls_support.js', v=ASSET_VERSION) }}"></script>
 <script src="{{ url_for('static', filename='chat_bottom_sync.js', v=ASSET_VERSION) }}"></script>
     <script src="{{ url_for('static', filename='media_session.js', v=ASSET_VERSION) }}"></script>

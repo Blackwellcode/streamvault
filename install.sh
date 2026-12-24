@@ -113,10 +113,10 @@ fi
 # 5. Virtualenv & Dependencies
 echo -e "${BLUE}[5/8] Configuring Python virtual environment...${NC}"
 if [[ ! -d "${VENV_DIR}" ]]; then
-    sudo -u "${SERVICE_USER}" python3 -m venv "${VENV_DIR}"
+    runuser -u "${SERVICE_USER}" -- python3 -m venv "${VENV_DIR}"
 fi
-sudo -u "${SERVICE_USER}" "${VENV_DIR}/bin/pip" install --upgrade pip -q
-sudo -u "${SERVICE_USER}" "${VENV_DIR}/bin/pip" install -r "${APP_DIR}/requirements.txt" -q
+runuser -u "${SERVICE_USER}" -- "${VENV_DIR}/bin/pip" install --upgrade pip -q
+runuser -u "${SERVICE_USER}" -- "${VENV_DIR}/bin/pip" install -r "${APP_DIR}/requirements.txt" -q
 
 # 6. Environment Configuration
 echo -e "${BLUE}[6/8] Generating production environment configuration...${NC}"

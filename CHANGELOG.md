@@ -5,6 +5,34 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-24
+
+### Added
+
+- **All-in-one Docker image** `ghcr.io/blackwellcode/streamvault` for amd64 and
+  arm64: Nginx, web interface, recorder, worker and live bot in one container,
+  started with `docker-compose.image.yml`, without a clone of the repository.
+- The image starts without configuration. It generates a random password and
+  session key on the first start and keeps them in the `config` volume,
+  readable by root only.
+
+### Changed
+
+- New minimum versions: Flask 3.1.3, requests 2.34.2, limits 5.8.0,
+  boto3 1.44.9, yt-dlp 2026.10.21. Reinstall the requirements after updating.
+
+### Fixed
+
+- `INSTALL.md` starts the local web interface with `python -m WEBUI.webui`;
+  the former command failed on its imports.
+- `install.sh` no longer needs `sudo` to be installed when it runs as root.
+- The README states the real default of `VOD_SECURE_COOKIES`.
+
+### Security
+
+- hls.js, mpegts.js and noUiSlider load from the CDN in one fixed version with
+  an integrity hash; the browser refuses a changed file.
+
 ## [0.2.0] - 2026-11-25
 
 ### Breaking changes

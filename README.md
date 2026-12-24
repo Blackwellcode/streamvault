@@ -41,6 +41,21 @@ python -m WEBUI.webui --host 127.0.0.1 --port 8080
 Requires FFmpeg on the `PATH`. Open `http://127.0.0.1:8080` and sign in with
 the `VOD_USER` and `VOD_PASS` values from the command.
 
+### Run the Docker image
+
+No clone and no configuration needed (available from version 0.3.0):
+
+```bash
+curl -fsSLO https://raw.githubusercontent.com/Blackwellcode/streamvault/master/docker-compose.image.yml
+docker compose -f docker-compose.image.yml up -d
+docker exec streamvault cat /app/config/password
+```
+
+Open `http://localhost:8090` and sign in as `vaultadmin` with the password from
+the last command. Recordings are stored in `./data`, which must belong to user
+ID 1000 or the ID set as `APP_UID`. Put a reverse proxy with HTTPS in front of
+it before you expose it to the internet, and set `VOD_SECURE_COOKIES=true`.
+
 ### Install on a server (Ubuntu 22.04+ / Debian 12+)
 
 ```bash
@@ -210,7 +225,7 @@ Docker). The most important ones:
 | `VOD_SECRET_KEY` | *required* | Signs session cookies. Weak values are rejected. |
 | `VOD_BASE_DIR` | `./data` if present, else the app directory | Archives, database and caches. |
 | `VOD_PUBLIC_BASE` | *empty* | Public origin for share links and OAuth callbacks. |
-| `VOD_SECURE_COOKIES` | `false` | Set to `true` once HTTPS is in place. |
+| `VOD_SECURE_COOKIES` | `true` | The installer, `.env.example` and the Docker files set `false` for plain HTTP; set it to `true` once HTTPS is in place. |
 | `VOD_TRUSTED_PROXIES` | `127.0.0.1,::1` | Proxies (IPs or CIDR) whose `X-Real-IP` is trusted for rate limits. |
 | `LIVE_HLS_DIR` | `/dev/shm/streamvault_hls` | RAM disk for live HLS segments. |
 | `LIVE_TWITCH_EMBED` | `false` | Twitch player embed on the live page. Off: server stream only. |

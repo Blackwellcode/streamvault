@@ -38,7 +38,7 @@
         ></video>
       </div>
       <div class="note">{{ _('HLS starts faster for very large files.') }}</div>
-      <script src="https://cdn.jsdelivr.net/npm/hls.js@1"></script>
+      <script src="https://cdn.jsdelivr.net/npm/hls.js@1.7.5/dist/hls.min.js" integrity="sha384-OYXwUsBNRex9vwWB4Qxhv5BJQXmysScivKT6Q/AC3xiCOcczxtUcVMrTZ4DbM7M2" crossorigin="anonymous"></script>
       {% include 'components/js_i18n.html' %}
       <script src="{{ url_for('static', filename='hls_support.js', v=ASSET_VERSION) }}"></script>
       <script src="{{ url_for('static', filename='media_session.js', v=ASSET_VERSION) }}"></script>
