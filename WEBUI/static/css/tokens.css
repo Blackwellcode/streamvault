@@ -1,0 +1,212 @@
+/* StreamVault design tokens: graphite surfaces, petrol actions, brass for progress and highlights.
+   The --nebula- prefix is historic; components and tests rely on the names. */
+:root {
+  /* 1. NEBULA CORE PALETTE */
+  --nebula-bg-root: #0E1112;
+  --nebula-bg-deep: #121617;
+  --nebula-bg-surface: #161A1B;
+  --nebula-bg-card: #1B2021;
+  --nebula-bg-active: #2A3233;
+  --nebula-bg-hover: #232A2B;
+
+  /* Borders & Dividers */
+  --nebula-border: #2E3739;
+  --nebula-border-subtle: rgba(46, 55, 57, 0.6);
+  --nebula-border-bright: #465254;
+  --nebula-field-edge: #7F8C8B;
+  --nebula-border-glow: rgba(34, 168, 152, 0.4); /* Cosmic Glow */
+
+  /* Primary & Accent Spectrum */
+  --nebula-accent-primary: #0F7F73;
+  --nebula-accent-secondary: #178F82;
+  --nebula-accent-highlight: #5FD4C0;
+  --nebula-accent-magenta: #E0B15A;
+  --nebula-accent-cyan: #8CC8D8;
+  --nebula-accent-text: #5FD4C0;
+  --nebula-focus-ring: #5FD4C0;
+
+  /* Status Colors */
+  --nebula-status-live: #F04458;      /* Live indicator (Red) */
+  --nebula-status-success: #48D6A2;   /* Success status (Green/Mint) */
+  --nebula-status-warning: #F2BC61;   /* Warning (Amber/Gold) */
+  --nebula-status-live-text: #F2667A; /* Live/error as text: >= 4.5:1 on all surfaces */
+  --nebula-danger-bg: #D42A40;        /* Danger buttons: white on it 4.99:1 */
+  --nebula-danger-bg-hover: #BC2236;
+  --nebula-accent-primary-hover: #0C6C62;
+  --nebula-text-on-accent: #FFFFFF;   /* Text on primary/danger surfaces (4.62:1 / 4.99:1) */
+
+  /* Typography Colors */
+  --nebula-text-main: #F2F5F4;
+  --nebula-text-secondary: #A9B5B4;
+  --nebula-text-muted: #97A3A2;
+  --nebula-text-inverse: #0E1112;
+
+  /* Typography Stacks */
+  --nebula-font-sans: 'Inter', system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+  --nebula-font-mono: 'IBM Plex Mono', 'JetBrains Mono', 'Fira Code', 'Courier New', monospace;
+
+  /* Gradients & Glows */
+  --nebula-gradient-primary: linear-gradient(135deg, #0F7F73 0%, #0F7F73 100%);
+  --nebula-gradient-hero: linear-gradient(180deg, rgba(14, 17, 18, 0) 0%, rgba(14, 17, 18, 0.95) 100%);
+  --nebula-gradient-cosmic: radial-gradient(circle at 50% 0%, rgba(34, 168, 152, 0.15) 0%, rgba(14, 17, 18, 0) 70%);
+  --nebula-glow-blue: 0 0 20px rgba(34, 168, 152, 0.35);
+  --nebula-glow-purple: 0 0 20px rgba(34, 168, 152, 0.35);
+  --nebula-glow-live: 0 0 12px rgba(240, 68, 88, 0.55);
+  --nebula-shadow-brand: 0 2px 10px rgba(34, 168, 152, 0.3);
+  --nebula-scrim: rgba(0, 0, 0, 0.85);       /* Badges over thumbnails */
+
+  /* Geometry & Rhythm */
+  --nebula-radius-xs: 4px;
+  --nebula-radius-sm: 8px;
+  --nebula-radius-md: 12px;
+  --nebula-radius-lg: 16px;
+  --nebula-radius-full: 9999px;
+  --nebula-radius-xl: 24px;
+  /* Type scale: every px font-size in the stylesheets maps here */
+  --sv-text-xs: 12px;
+  --sv-text-sm: 13px;
+  --sv-text-md: 14px;
+  --sv-text-base: 16px;
+  --sv-text-lg: 18px;
+  --sv-text-xl: 20px;
+  --sv-text-2xl: 24px;
+  --sv-text-3xl: 28px;
+  --sv-text-4xl: 32px;
+  --sv-text-5xl: 40px;
+  --sv-text-6xl: 48px;
+  --nebula-rail-width: 72px;
+  --sv-bottom-nav-h: 64px;            /* Height of the bottom navigation bar without safe-area */
+  --sv-min-text: 12px;                /* Minimum font size for labels/metadata */
+
+  /* 2. NAMESPACE MAPPINGS FOR SYSTEM INTEGRATION */
+  /* --ui-* mappings */
+  --ui-bg-canvas: var(--nebula-bg-root);
+  --ui-bg-sidebar: var(--nebula-bg-deep);
+  --ui-bg-surface: var(--nebula-bg-surface);
+  --ui-bg-surface-raised: var(--nebula-bg-card);
+  --ui-bg-surface-hover: var(--nebula-bg-hover);
+  --ui-bg-surface-active: var(--nebula-bg-active);
+  --ui-border-subtle: var(--nebula-border);
+  --ui-border-medium: var(--nebula-border-bright);
+  --ui-border-strong: var(--nebula-border-glow);
+  --ui-border-focus: var(--nebula-focus-ring);
+  --ui-text-primary: var(--nebula-text-main);
+  --ui-text-secondary: var(--nebula-text-secondary);
+  --ui-text-muted: var(--nebula-text-muted);
+  --ui-text-inverse: var(--nebula-text-inverse);
+  --ui-brand-crimson: var(--nebula-accent-primary);
+  --ui-brand-crimson-hover: var(--nebula-accent-secondary);
+  --ui-brand-crimson-subtle: rgba(34, 168, 152, 0.15);
+  --ui-live-red: var(--nebula-status-live);
+  --ui-recording-amber: var(--nebula-status-warning);
+  --ui-warm: var(--nebula-status-warning);
+  --ui-warm-2: #E0B15A;
+  --ui-online-green: var(--nebula-status-success);
+  --ui-platform-twitch: #9146FF;
+  --ui-drive-blue: var(--nebula-accent-cyan);
+  --ui-font-sans: 'Inter', system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+  --ui-font-mono: 'IBM Plex Mono', 'JetBrains Mono', 'Fira Code', 'Courier New', monospace;
+
+  /* --tube-* & generic root */
+  --tube-bg: var(--nebula-bg-root);
+  --tube-surface: var(--nebula-bg-surface);
+  --tube-surface-2: var(--nebula-bg-card);
+  --tube-surface-3: var(--nebula-bg-active);
+  --tube-line: var(--nebula-border);
+  --tube-line-soft: var(--nebula-border-subtle);
+  --tube-text: var(--nebula-text-main);
+  --tube-text-2: var(--nebula-text-secondary);
+  --tube-muted: var(--nebula-text-muted);
+  --tube-accent: var(--nebula-accent-primary);
+  --tube-accent-hover: var(--nebula-accent-secondary);
+  --tube-live: var(--nebula-status-live);
+  --tube-success: var(--nebula-status-success);
+
+  --bg: var(--nebula-bg-root);
+  --bg-deep: var(--nebula-bg-root);
+  --bg-body: var(--nebula-bg-root);
+  --bg-sidebar: var(--nebula-bg-root);
+  --card: var(--nebula-bg-surface);
+  --glass: var(--nebula-bg-card);
+  --border: var(--nebula-border);
+  --primary: var(--nebula-accent-primary);
+  --primary-hover: var(--nebula-accent-secondary);
+  --accent: var(--nebula-accent-secondary);
+  --accent-2: var(--nebula-accent-cyan);
+  --text: var(--nebula-text-main);
+  --text-main: var(--nebula-text-main);
+  --text-muted: var(--nebula-text-secondary);
+  --muted: var(--nebula-text-muted);
+  --danger: var(--nebula-status-live);
+  --success: var(--nebula-status-success);
+
+
+  /* 3. LEGACY ALIASES (consolidated from the former :root blocks in style.css and
+     tube_design_system.css; effective cascade value kept). New code uses --nebula-*. */
+  --glass-hover: var(--tube-surface-2);
+  --radius: var(--tube-radius);
+  --bg-card: rgba(255, 255, 255, 0.06);
+  --bg-1: #0b0f14;
+  --bg-2: #0a0d12;
+  --ink: #e5e7eb;
+  --sr-surface: rgba(18, 22, 22, 0.94);
+  --sr-surface-2: rgba(24, 29, 29, 0.92);
+  --sr-line: rgba(226, 232, 240, 0.12);
+  --sr-line-strong: rgba(226, 232, 240, 0.2);
+  --sr-text: #f3f4f0;
+  --sr-text-2: #c8d1cc;
+  --sr-muted: #8f9c96;
+  --sr-warm: #f28c28;
+  --sr-warm-2: #ffb15f;
+  --sr-shadow: 0 22px 60px rgba(0, 0, 0, 0.42);
+  --ui-bg: #0b0d10;
+  --ui-panel: rgba(9, 18, 16, 0.82);
+  --ui-line: rgba(188, 224, 210, 0.12);
+  --ui-line-strong: rgba(188, 224, 210, 0.2);
+  --ui-text: #f3fbf8;
+  --ui-text-2: #c8ddd5;
+  --ui-muted: #8ea79e;
+  --ui-purple: var(--tube-accent);
+  --ui-purple-2: var(--tube-accent-hover);
+  --ui-cyan: #5FD4C0;
+  --ui-green: #65d8ac;
+  --ui-shadow: 0 24px 70px rgba(0, 0, 0, 0.45);
+  --ui-soft: #cbd5e1;
+  --ui-accent: #178F82;
+  --ui-accent-2: #5FD4C0;
+  --ui-live: #ff3b5f;
+  --ui-good: #22c55e;
+  --ui-radius: 8px;
+  --ui-bg-0: #050909;
+  --ui-bg-1: #07100f;
+  --ui-gold: #e8c060;
+  --tube-radius: 10px;
+  --tube-rail: 76px;
+  --sidebar: #0c0d0f;
+  --surface: #111316;
+  --surface-raised: #17191d;
+  --surface-hover: #1c1f23;
+  --surface-active: #202329;
+  --border-strong: rgba(255, 255, 255, 0.12);
+  --text-primary: #f2f3f5;
+  --text-secondary: #979ba3;
+  --brand: #E0B15A;
+  --brand-hover: #EBC47A;
+  --brand-muted: rgba(224, 177, 90, 0.12);
+  --warning: #efc66b;
+  --offline: #737780;
+  --radius-sm: 6px;
+  --radius-md: 10px;
+  --radius-lg: 14px;
+  --radius-card: 10px;
+  --tube-focus: 0 0 0 3px rgba(224, 177, 90, 0.28);
+  --ui-platform-youtube: var(--nebula-status-live);
+  --ui-rail-width: 68px;
+  --ui-radius-xs: 4px;
+  --ui-radius-sm: 6px;
+  --ui-radius-md: 8px;
+  --ui-radius-lg: 12px;
+  --ui-radius-full: 9999px;
+  --ui-shadow-sm: 0 2px 8px rgba(0, 0, 0, 0.5);
+  --ui-shadow-lg: 0 12px 36px rgba(0, 0, 0, 0.85);
+}

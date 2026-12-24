@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="{{ html_lang }}">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>StreamVault · {{ _('Privacy') }}</title>
+    {% include 'components/styles.html' %}
+  </head>
+  <body class="page-legal {{ theme_class }} ui-platform">
+    <main class="legal-shell">
+      <header class="legal-head">
+        <div class="legal-brand">StreamVault</div>
+        <h1>{{ privacy_title }}</h1>
+        <p class="legal-sub">{{ _('Information on data processing on this instance.') }}</p>
+        <div class="legal-meta">
+          {{ _('Version') }} <code>{{ privacy_version }}</code>
+          {% if privacy_effective_date %} · {{ _('effective from %(date)s', date=privacy_effective_date) }}{% endif %}
+          · <a href="{{ url_for('terms_view') }}">{{ _('Terms') }}</a>
+        </div>
+      </header>
+
+      <section class="legal-card legal-scroll" aria-label="{{ _('Privacy policy') }}">
+        <div class="legal-prose">
+          {{ privacy_html|safe }}
+        </div>
+      </section>
+
+      {% if session.get('logged_in') %}
+      <p class="legal-done"><a class="btn-primary" href="{{ url_for('terms_view') }}">{{ _('Go to terms') }}</a></p>
+      {% endif %}
+    </main>
+  </body>
+</html>

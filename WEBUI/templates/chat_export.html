@@ -1,0 +1,34 @@
+<!doctype html>
+<html lang="{{ html_lang }}">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{{ _('Chat export - %(user)s', user=user) }}</title>
+{% include 'components/styles.html' %}
+</head>
+<body class="page-chat-export {{ theme_class }} ui-platform">
+<div class="container">
+  <h1>{{ _('Chat history: %(user)s', user=user) }}</h1>
+  
+  {% for group in grouped_results %}
+  <div class="vod-group">
+    <div class="vod-header">
+        <span>{{ group.streamer|e }}</span>
+        <span style="color:#adadb8; font-weight:normal;">{{ group.date|e }}</span>
+    </div>
+    <div class="chat-list">
+      {% for msg in group.messages %}
+      <div class="chat-line">
+        <span class="time">{{ msg.timestamp|e }}</span>
+        <span class="user" style="color: {{ msg.color }}">{{ msg.user|e }}</span>:
+        <span class="msg">{{ msg.msg|e }}</span>
+      </div>
+      {% endfor %}
+    </div>
+  </div>
+  {% endfor %}
+  
+  <div class="footer">{{ _('Exported by StreamVault') }}</div>
+</div>
+</body>
+</html>

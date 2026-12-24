@@ -1,0 +1,83 @@
+/* Mobile page styles extracted from style.css — Phase 6 */
+/* MOBILE_INDEX */
+body.page-mobile-index .nav {
+  position: fixed;
+  bottom: 0;
+  left: 0;
+  right: 0;
+  backdrop-filter: blur(10px);
+  display: flex;
+  justify-content: space-around;
+  align-items: center;
+  z-index: 20;
+  padding-bottom: env(safe-area-inset-bottom);
+}
+body.page-mobile-index .nav a {
+  text-decoration: none;
+  font-size: var(--sv-min-text);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  width: 100%;
+  padding: 8px 0;
+}
+/* MOBILE_STREAMER */
+body.page-mobile-streamer .title {
+  display: -webkit-box;
+}
+body.page-mobile-streamer .pagination-pages {
+  display: flex !important;
+  flex-direction: row !important;
+  flex-wrap: wrap !important;
+  justify-content: center !important;
+  align-items: center !important;
+  gap: 8px !important;
+  width: 100% !important;
+}
+body.page-mobile-streamer .pagination-page {
+  display: inline-flex !important;
+  align-items: center !important;
+  justify-content: center !important;
+  min-width: 44px !important;
+  width: auto !important;
+  height: 44px !important;
+  padding: 0 12px !important;
+  border-radius: var(--nebula-radius-sm) !important;
+  border: 1px solid rgba(255,255,255,0.14) !important;
+  background: rgba(255,255,255,0.06) !important;
+  color: var(--nebula-text-main) !important;
+  font-size: var(--sv-text-md) !important;
+  font-weight: 700 !important;
+  text-decoration: none !important;
+  line-height: 1 !important;
+  box-sizing: border-box !important;
+  flex: 0 0 auto !important;
+}
+body.page-mobile-streamer .pagination-page.is-current {
+  background: rgba(224, 177, 90,0.18) !important;
+  border-color: rgba(224, 177, 90,0.55) !important;
+  color: #F0D08F !important;
+}
+/* MOBILE_PLAYER */
+body.page-mobile-player {
+  height: 100vh;
+  height: 100dvh;
+}
+body.page-mobile-player .video-container {
+  min-height: 0;
+}
+body.page-mobile-player .title {
+  font-size: var(--sv-text-xs);
+  color: rgba(255,255,255,0.8);
+  text-shadow: 0 1px 2px black;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+@media (orientation: landscape) {
+  /* Fallback before JS marks is-landscape-active */
+  body.page-mobile-player {
+    flex-direction: row;
+  }
+}

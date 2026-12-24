@@ -1,0 +1,82 @@
+<!doctype html>
+<html lang="{{ html_lang }}">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>StreamVault · {{ _('Maintenance') }}</title>
+    <meta name="robots" content="noindex,nofollow">
+    {% include 'components/styles.html' %}
+  </head>
+  <body class="page-login page-maintenance {{ theme_class }} ui-platform">
+    <div class="inferno-stage" aria-hidden="true">
+      <div class="ash ash-a"></div>
+      <div class="ash ash-b"></div>
+      <div class="portal-backglow"></div>
+      <div class="portal-frame">
+        <div class="portal-arch">
+          <div class="portal-lintel"></div>
+          <div class="portal-fire"></div>
+          <div class="portal-door portal-door-left"></div>
+          <div class="portal-door portal-door-right"></div>
+          <div class="portal-seam"></div>
+          <div class="portal-floorglow"></div>
+          <div class="portal-runes">
+            <span></span><span></span><span></span><span></span>
+          </div>
+          <div class="portal-embers">
+            <span></span><span></span><span></span><span></span><span></span><span></span><span></span>
+          </div>
+        </div>
+      </div>
+      <div class="portal-steps"></div>
+    </div>
+
+    <main class="login-shell maintenance-shell">
+      <section class="login-copy">
+        <div class="login-brand">
+          <img
+            class="login-brand-mark"
+            src="{{ url_for('app_icon_png', size=192) }}"
+            width="48"
+            height="48"
+            alt=""
+            decoding="async"
+          >
+          <span class="eyebrow">{{ _('Work in progress') }}</span>
+        </div>
+        <h1>StreamVault</h1>
+        <p class="subtitle">{{ _('We are working on the vault right now. Back in a moment.') }}</p>
+      </section>
+
+      <section class="login-panel maintenance-panel">
+        <div class="panel-glow"></div>
+        <div class="login-panel-brand" aria-hidden="true">
+          <img
+            class="login-brand-mark"
+            src="{{ url_for('app_icon_png', size=192) }}"
+            width="36"
+            height="36"
+            alt=""
+            decoding="async"
+          >
+          <span>{{ _('Maintenance') }}</span>
+        </div>
+        <p class="maintenance-badge">WIP</p>
+        <h2 class="maintenance-title">{{ _('Back shortly') }}</h2>
+        <p class="maintenance-text">
+          {{ maintenance_message or _('StreamVault is temporarily unavailable due to ongoing work. Please be patient — the site will be available again later.') }}
+        </p>
+        <p class="maintenance-note">
+          {{ _('Thanks for your understanding. Authorized users can sign in via the login page.') }}
+        </p>
+        <p class="maintenance-actions">
+          {% if session.logged_in %}
+          <a class="maintenance-login-link" href="{{ url_for('index') }}">{{ _('Back to dashboard') }}</a>
+          {% else %}
+          <a class="maintenance-login-link" href="{{ url_for('login') }}">{{ _('Go to login') }}</a>
+          {% endif %}
+        </p>
+      </section>
+    </main>
+  </body>
+</html>

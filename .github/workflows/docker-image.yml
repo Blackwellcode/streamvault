@@ -1,0 +1,163 @@
+name: Docker image
+
+on:
+  pull_request:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: Image smoke test
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      - name: Build
+        run: docker build -t streamvault:test .
+
+      - name: First start generates credentials and keeps them
+        run: |
+          docker run -d --name first -p 8091:80 -v first-config:/app/config streamvault:test
+          for _ in $(seq 60); do curl -fsS http://localhost:8091/login > /dev/null 2>&1 && break; sleep 1; done
+          curl -fsS http://localhost:8091/login > /dev/null
+          before=$(docker exec first cat /app/config/password)
+          test "${#before}" = 32
+          test "$(docker exec first stat -c %a:%u /app/config)" = "700:0"
+          if docker exec -u streamvault first cat /app/config/password; then echo "readable by the service user"; exit 1; fi
+          if docker logs first 2>&1 | grep -qF "$before"; then echo "password in the log"; exit 1; fi
+          docker rm -f first
+          docker run -d --name first -v first-config:/app/config streamvault:test
+          sleep 3
+          test "$(docker exec first cat /app/config/password)" = "$before"
+          docker rm -f first
+
+      - name: Existing database without stored password, reset login, proxy address
+        run: |
+          mkdir old && sudo chown 1000:1000 old
+          docker run -d --name old -p 8092:80 -v "$PWD/old:/app/data" -v old-config:/app/config streamvault:test
+          for _ in $(seq 60); do curl -fsS http://localhost:8092/login > /dev/null 2>&1 && break; sleep 1; done
+          docker rm -f old && docker volume rm old-config
+          rescue=$(openssl rand -hex 16)
+          # The name the database had up to version 0.3.0.
+          for file in old/streamvault.db*; do sudo mv "$file" "${file/streamvault/streamrecorder}"; done
+          docker run -d --name old -v "$PWD/old:/app/data" streamvault:test
+          sleep 5
+          docker logs old 2>&1 | grep -q "existing database found"
+          test -f old/streamvault.db && test ! -e old/streamrecorder.db
+          if docker exec old test -e /app/config/password; then echo "useless password stored"; exit 1; fi
+          docker rm -f old
+          docker run -d --name old -p 8092:80 -v "$PWD/old:/app/data" \
+            -e VOD_ALLOW_ENV_LOGIN=true -e VOD_USER=rescue -e VOD_PASS="$rescue" \
+            -e TRUSTED_PROXY="10.0.0.0/8, 172.16.0.0/12" streamvault:test
+          for _ in $(seq 60); do curl -fsS http://localhost:8092/login > /dev/null 2>&1 && break; sleep 1; done
+          docker exec old nginx -t
+          curl -fsS -H "X-Forwarded-For: 203.0.113.7" http://localhost:8092/login > /dev/null
+          docker logs old 2>&1 | grep -q "^203.0.113.7 "
+          SMOKE_USER=rescue SMOKE_PASS="$rescue" scripts/ci_smoke.sh http://localhost:8092
+          docker rm -f old
+
+      - name: Start
+        run: |
+          mkdir data && sudo chown 1234:1234 data
+          echo "SMOKE_PASS=$(openssl rand -hex 16)" >> "$GITHUB_ENV"
+          docker run -d --name sv -p 8090:80 -v "$PWD/data:/app/data" \
+            --tmpfs /app/.hls_live:size=512m,mode=0755 \
+            --add-host gql.twitch.tv:127.0.0.1 --add-host api.twitch.tv:127.0.0.1 \
+            --add-host id.twitch.tv:127.0.0.1 --add-host www.twitch.tv:127.0.0.1 \
+            -e APP_UID=1234 -e VOD_USER=smoke -e VOD_PASS="$(tail -n 1 "$GITHUB_ENV" | cut -d= -f2)" \
+            -e VOD_SECRET_KEY="$(openssl rand -hex 32)" \
+            -e STREAMLINK_BIN=/app/scripts/ci_fake_streamlink.sh streamvault:test
+
+      - name: Smoke test and live playback
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg
+          SMOKE_USER=smoke scripts/ci_smoke.sh http://localhost:8090
+          SMOKE_USER=smoke scripts/ci_live_e2e.sh http://localhost:8090
+
+      - name: Programs, user and ports
+        run: |
+          sleep 10
+          docker exec sv supervisorctl -c /etc/supervisor/conf.d/supervisord.conf status | tee status.txt
+          test "$(grep -c RUNNING status.txt)" = "5"
+          test "$(docker exec sv ps -o uid= -C gunicorn | sort -u | tr -d ' ')" = "1234"
+          test "$(stat -c %u data/streamvault.db)" = "1234"
+          if docker exec -u streamvault sv touch /app/core/x; then echo "code is writable"; exit 1; fi
+          docker logs sv > app.log 2>&1
+          if grep -nE "Traceback|PermissionError" app.log; then exit 1; fi
+
+      - name: Survives a restart
+        run: |
+          docker restart -t 75 sv
+          SMOKE_USER=smoke scripts/ci_smoke.sh http://localhost:8090
+
+      - name: install-docker.sh sets up a running server
+        run: |
+          docker rm -f sv
+          docker tag streamvault:test ghcr.io/blackwellcode/streamvault:latest
+          ./install-docker.sh "$RUNNER_TEMP/vault"
+          SMOKE_USER=vaultadmin SMOKE_PASS="$(sed -n 's/^VOD_PASS=//p' "$RUNNER_TEMP/vault/.env")" \
+            scripts/ci_smoke.sh http://localhost:8090
+          cp "$RUNNER_TEMP/vault/.env" before.txt
+          ./install-docker.sh "$RUNNER_TEMP/vault"
+          cmp before.txt "$RUNNER_TEMP/vault/.env"
+
+      - name: Logs on failure
+        if: failure()
+        run: docker logs --tail 300 "$(docker ps -aq | head -n 1)" 2>&1 | grep -v "badge image download"
+
+  checks:
+    name: Checks
+    if: startsWith(github.ref, 'refs/tags/v')
+    uses: ./.github/workflows/ci.yml
+
+  publish:
+    name: Publish to ghcr.io
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [test, checks]
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      # "latest" follows the highest stable version only: no pre-releases, no
+      # fixes for an older version.
+      - name: Image tags
+        id: tags
+        env:
+          TAG: ${{ github.ref_name }}
+        run: |
+          image=ghcr.io/blackwellcode/streamvault
+          stable='^v[0-9]+\.[0-9]+\.[0-9]+$'
+          highest=$(git ls-remote --tags --refs origin | sed 's#.*refs/tags/##' | grep -E "$stable" | sort -V | tail -n 1 || true)
+          {
+            echo "list<<EOF"
+            echo "$image:$TAG"
+            if [ "$TAG" = "$highest" ]; then echo "$image:latest"; fi
+            echo "EOF"
+          } >> "$GITHUB_OUTPUT"
+      - uses: docker/setup-qemu-action@c7c53464625b32c7a7e944ae62b3e17d2b600130 # v3
+      - uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3
+      - uses: docker/login-action@c94ce9fb468520275223c153574b00df6fe4bcc9 # v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6
+        with:
+          context: .
+          platforms: linux/amd64,linux/arm64
+          push: true
+          tags: ${{ steps.tags.outputs.list }}
+          labels: |
+            org.opencontainers.image.source=https://github.com/Blackwellcode/streamvault
+            org.opencontainers.image.licenses=MIT

@@ -1,0 +1,28 @@
+[project]
+name = "streamvault"
+description = "Self-hosted stream recorder, live restreamer and VOD archive"
+readme = "README.md"
+license = { file = "LICENSE" }
+authors = [{ name = "Blackwell Code" }]
+requires-python = ">=3.10"
+version = "0.4.0"
+
+[project.optional-dependencies]
+# Runtime dependencies live in requirements.txt. This extra is optional:
+# error reporting.
+sentry = ["sentry-sdk[flask]"]             # SENTRY_DSN
+# Development only, never installed on servers; CI pins the same version.
+dev = ["ruff==0.17.3"]
+
+# An application, not a library: uv must not try to build a wheel from it.
+[tool.uv]
+package = false
+
+[tool.ruff]
+# Production runs on the distro Python (3.10 on Ubuntu 22.04, 3.11 on Debian 12).
+target-version = "py310"
+extend-exclude = [".venv", "docs"]
+
+[tool.ruff.lint]
+# Pyflakes, syntax errors, bugbear and pylint errors: real defects, no style churn.
+select = ["F", "E9", "B", "PLE"]

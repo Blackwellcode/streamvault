@@ -1,0 +1,270 @@
+{% extends 'base.html' %}
+{% from "components/icons.html" import icon %}
+
+{% block title %}Dashboard — StreamVault{% endblock %}
+{% block page_title %}{% if not is_mobile %}StreamVault{% endif %}{% endblock %}
+{% block page_subtitle %}{% endblock %}
+
+{% block content %}
+  {% if channels_msg %}
+  <div role="status" style="padding: 12px 16px; margin-bottom: 20px; border-radius: var(--ui-radius-md); background: rgba(34, 168, 152,0.15); border: 1px solid rgba(34, 168, 152,0.35); color: var(--nebula-accent-cyan);">
+    {{ channels_msg }}
+  </div>
+  {% endif %}
+
+  <div class="nebula-home-layout ui-ops-grid">
+    <!-- Left / Center Main Content -->
+    <div class="nebula-main-col">
+      <!-- 1. Hero Section -->
+      {% if hero_item and hero_item.is_live %}
+      <section class="nebula-hero" aria-label="{{ _('Featured highlight') }}">
+        {% if hero_item.thumbnail_url %}
+        <div class="nebula-hero-backdrop" style="background-image: url('{{ hero_item.thumbnail_url }}');"></div>
+        <div class="nebula-hero-overlay"></div>
+        {% endif %}
+        <div class="nebula-hero-glow"></div>
+        <div class="nebula-hero-content">
+          {% if hero_item.is_live %}
+          <div class="nebula-live-badge" style="margin-bottom: 14px;">
+            <span class="nebula-live-dot" aria-hidden="true"></span> {{ _('Live now') }}
+          </div>
+          {% else %}
+          <div class="nebula-hero-badge">{{ _('Featured VOD') }}</div>
+          {% endif %}
+          
+          <h2 class="nebula-hero-title">{{ hero_item.title }}</h2>
+          
+          <div class="nebula-hero-meta">
+            <div class="nebula-hero-streamer">
+              <div class="nebula-hero-avatar">
+                {% if hero_item.avatar_url %}
+                <img src="{{ hero_item.avatar_url }}" alt="{{ hero_item.streamer }}" loading="eager" style="width:100%; height:100%; object-fit:cover; border-radius:50%; display:block;">
+                {% else %}
+                {{ hero_item.streamer[:2]|upper }}
+                {% endif %}
+              </div>
+              <span>{{ hero_item.streamer }}</span>
+            </div>
+            <span class="nebula-hero-cat">{{ hero_item.category }}</span>
+            {% if hero_item.is_live and hero_item.viewers %}
+            <span style="color:var(--nebula-status-live); font-weight:600;">{{ _('%(count)s viewers', count=hero_item.viewers) }}</span>
+            {% elif hero_item.duration %}
+            <span style="font-family:var(--ui-font-mono);">{{ hero_item.duration }}</span>
+            {% endif %}
+          </div>
+          
+          <div style="display:flex; align-items:center; gap:12px;">
+            <a href="{{ hero_item.watch_url }}" class="ui-btn ui-btn-primary" style="padding: 10px 24px; font-size: 15px;">
+              {% if hero_item.is_live %}{{ _('Watch live') }}{% else %}{{ _('Watch now') }}{% endif %}
+            </a>
+          </div>
+        </div>
+
+        {% if hero_item.thumbnail_url %}
+        <div class="nebula-hero-preview-col">
+          <a href="{{ hero_item.watch_url }}" class="nebula-hero-preview-frame" aria-label="{{ _('Watch stream directly') }}" style="display:block;">
+            <img src="{{ hero_item.thumbnail_url }}" alt="{{ hero_item.title }}" class="nebula-hero-preview-img" decoding="async">
+            {% if hero_item.is_live %}
+            <span class="nebula-live-badge" style="position: absolute; top: 10px; left: 10px;"><span class="nebula-live-dot"></span> {{ _('Live') }}</span>
+            {% endif %}
+            {% if not is_mobile %}
+            <div class="nebula-hero-play-icon">
+              <svg aria-hidden="true" focusable="false" xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="currentColor"><polygon points="6 4 20 12 6 20 6 4"/></svg>
+            </div>
+            {% endif %}
+          </a>
+        </div>
+        {% endif %}
+      </section>
+      {% elif not live_channels and not is_mobile %}
+      <div class="nebula-empty-live-banner" style="padding: 36px 24px; text-align: center; background: var(--nebula-bg-surface); border: 1px dashed var(--nebula-border); border-radius: 16px; margin-bottom: 24px;">
+        <div aria-hidden="true" style="font-size: 32px; margin-bottom: 10px; color: var(--nebula-text-muted);">{{ icon('live', 34) }}</div>
+        <h2 style="color: #FFF; font-size: 18px; margin-bottom: 6px;">{{ _('No live stream active') }}</h2>
+        <p style="color: var(--nebula-text-muted); font-size: 13px; margin: 0;">{{ _('All streamers are currently offline. Past broadcasts can be watched in the archive.') }}</p>
+      </div>
+      {% endif %}
+
+      <!-- 3. Latest VODs Section (Only for roles with VOD access) -->
+      {% if can_access_vods %}
+      <section aria-label="{{ _('VOD archive') }}">
+        <div class="nebula-section-header" style="display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:10px;">
+          <h2 class="nebula-section-title" style="margin:0;">{{ _('Latest VODs') }}</h2>
+          {% if vod_total_pages is defined and vod_total_pages > 1 %}
+          <div class="ui-pagination-inline" style="display:flex; align-items:center; gap:8px; font-size:12px; color:var(--nebula-text-secondary);">
+            <span>{{ _('Page <strong>%(page)s</strong> / <strong>%(pages)s</strong> (%(count)s VODs)', page=vod_page, pages=vod_total_pages, count=vod_total_count) }}</span>
+            {% if vod_page > 1 %}
+            <a href="{{ url_for('index', page=vod_page-1) }}" class="ui-page-btn" style="padding:4px 10px; min-height:28px; height:28px;">&lsaquo; {{ _('Back') }}</a>
+            {% endif %}
+            {% if vod_page < vod_total_pages %}
+            <a href="{{ url_for('index', page=vod_page+1) }}" class="ui-page-btn" style="padding:4px 10px; min-height:28px; height:28px;">{{ _('Next') }} &rsaquo;</a>
+            {% endif %}
+          </div>
+          {% endif %}
+        </div>
+        <div class="nebula-vod-grid" id="nebulaVodGrid" data-vod-page="{{ vod_page }}" data-top-vod="{{ recent_vods[0].name if recent_vods else '' }}">
+          {% for vod in recent_vods %}
+          <a href="{{ url_for('vod_view', streamer=vod.streamer_name, filename=vod.name) }}" class="nebula-vod-card">
+            <div class="nebula-vod-thumb-box">
+              {% if vod.thumb_url %}
+              <img src="{{ vod.thumb_url }}" alt="" class="nebula-vod-thumb-img" {% if loop.index <= 2 %}{% if loop.first %}fetchpriority="high" {% endif %}loading="eager"{% else %}loading="lazy" decoding="async"{% endif %}>
+              {% else %}
+              <div style="width:100%; height:100%; background: linear-gradient(135deg, var(--nebula-bg-surface) 0%, var(--nebula-bg-card) 100%); display:flex; align-items:center; justify-content:center; color:var(--nebula-text-secondary); font-weight:700; font-size:16px;">{{ vod.streamer_name }}</div>
+              {% endif %}
+              <span class="nebula-vod-streamer-badge">{{ vod.streamer_name }}</span>
+              {% if vod.duration_str %}
+              <span class="nebula-vod-duration">{{ vod.duration_str }}</span>
+              {% endif %}
+              {% if not is_mobile %}
+              <div class="nebula-vod-play-overlay">
+                <div class="nebula-vod-play-circle">
+                  <svg aria-hidden="true" focusable="false" xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="currentColor"><polygon points="5 3 19 12 5 21 5 3"/></svg>
+                </div>
+              </div>
+              {% endif %}
+            </div>
+            <div class="nebula-vod-body">
+              <h3 class="nebula-vod-title">{{ vod.title or vod.name }}</h3>
+              <div class="nebula-vod-footer">
+                <span>{{ vod.category or 'VOD' }}</span>
+                <span>{{ vod.date_str or '' }}</span>
+              </div>
+            </div>
+          </a>
+          {% else %}
+          <div style="grid-column: 1/-1; padding: 32px; text-align: center; color: var(--nebula-text-muted); background: var(--nebula-bg-surface); border-radius: 12px; border: 1px dashed var(--nebula-border);">
+            <p style="margin: 0 0 8px;">{{ _('No VODs yet. Recordings appear here automatically as soon as a monitored channel goes live.') }}</p>
+            {% if session.user_role == 'admin' %}<a href="{{ url_for('channels_view') }}" style="color: var(--nebula-accent-text); font-weight: 600;">{{ _('Add a channel to record') }}</a>{% endif %}
+          </div>
+          {% endfor %}
+        </div>
+        {% if vod_total_pages is defined and vod_total_pages > 1 %}
+        <nav class="ui-pagination ui-pagination-bottom" aria-label="{{ _('VOD page navigation') }}">
+          <div class="ui-pagination-info">
+            {{ _('Page <strong>%(page)s</strong> of <strong>%(pages)s</strong> &bull; %(count)s VODs in quick access', page=vod_page, pages=vod_total_pages, count=vod_total_count) }}
+          </div>
+          <div class="ui-pagination-controls pagination-pages">
+            {% if vod_page > 1 %}
+            <a href="{{ url_for('index', page=vod_page-1) }}" class="pagination-nav ui-page-btn">&lsaquo; {{ _('Back') }}</a>
+            {% endif %}
+            {% for p in vod_page_numbers %}
+            <a href="{{ url_for('index', page=p) }}" class="pagination-page ui-page-btn {% if p == vod_page %}is-current is-active{% endif %}">{{ p }}</a>
+            {% endfor %}
+            {% if vod_page < vod_total_pages %}
+            <a href="{{ url_for('index', page=vod_page+1) }}" class="pagination-nav ui-page-btn">{{ _('Next') }} &rsaquo;</a>
+            {% endif %}
+          </div>
+        </nav>
+        {% endif %}
+      </section>
+      {% endif %}
+    </div>
+
+    {% if not is_mobile %}
+    <!-- Right Column: Community widgets (Desktop only) -->
+    <aside class="nebula-side-rail" aria-label="{{ _('Archive overview') }}">
+      <!-- Widget 1: Compact channel quick selection -->
+      {% if streamers %}
+      <div class="nebula-side-widget">
+        <div class="nebula-widget-head" style="display:flex; align-items:center; justify-content:space-between; gap:8px;">
+          <h3>{{ _('Channels') }}</h3>
+          <a href="{{ url_for('channels_view') }}" style="font-size:12px; color:var(--nebula-accent-cyan); text-decoration:none; font-weight:600;">{{ _('Manage streamers') }}</a>
+        </div>
+        <div class="nebula-category-list ui-compact-streamer-list">
+          {% for s in streamers[:6] %}
+          {% set s_name = s.name if s is mapping else s %}
+          <div class="streamer-row">
+            <a href="{{ url_for('streamer_view', streamer=s_name) }}" class="ui-compact-streamer-link">{{ s.display_name if s is mapping and s.display_name else s_name }}</a>
+            <details class="streamer-menu">
+              <summary aria-label="{{ _('Channel actions') }}">⋯</summary>
+              <div class="streamer-menu-popover">
+                <a href="{{ url_for('streamer_view', streamer=s_name) }}">{{ _('Open channel') }}</a>
+                {% if s is mapping and s.twitch_login %}
+                <a href="{{ url_for('twitch_watch', channel=s.twitch_login) }}">{{ _('Live view') }}</a>
+                {% endif %}
+              </div>
+            </details>
+          </div>
+          {% endfor %}
+        </div>
+      </div>
+      {% endif %}
+
+      <!-- Widget 2: Popular categories (Only if VODs accessible) -->
+      {% if can_access_vods and popular_games %}
+      <div class="nebula-side-widget">
+        <div class="nebula-widget-head">
+          <h3>{{ _('Popular categories') }}</h3>
+        </div>
+        <div class="nebula-category-list">
+          {% for cat, count in popular_games %}
+          <div class="nebula-category-item">
+            <span>{{ cat }}</span>
+            <span class="nebula-category-count">{{ _('%(count)s VODs', count=count) }}</span>
+          </div>
+          {% endfor %}
+        </div>
+      </div>
+      {% endif %}
+
+      <!-- Widget 3: New community clips (Only if VODs accessible) -->
+      {% if can_access_vods and recent_clips %}
+      <div class="nebula-side-widget">
+        <div class="nebula-widget-head">
+          <h3>{{ _('New clips') }}</h3>
+        </div>
+        <div class="nebula-category-list">
+          {% for clip in recent_clips %}
+          <a href="{{ url_for('clip_view', streamer=clip.streamer_name, filename=clip.name) }}" class="nebula-category-item" style="display:flex; flex-direction:column; align-items:flex-start; gap:4px;">
+            <div style="font-weight:600; color:#FFF; font-size:12px;">{{ clip.title or clip.name }}</div>
+            <div style="display:flex; justify-content:space-between; width:100%; font-size:12px; color:var(--nebula-text-secondary);">
+              <span>{{ clip.streamer_name }}</span>
+              <span style="font-family:var(--ui-font-mono);">{{ clip.duration_str }}</span>
+            </div>
+          </a>
+          {% endfor %}
+        </div>
+      </div>
+      {% endif %}
+
+      <!-- Widget 4: Telemetry & storage -->
+      {% if can_access_vods and session.user_role != 'member' and session.user_role != 'live_only' %}
+      <div class="nebula-side-widget ui-telemetry-bar" style="display:block;">
+        <div class="nebula-widget-head">
+          <h3>{{ _('System telemetry') }}</h3>
+        </div>
+        <div style="margin-bottom:12px;">
+          <div style="display:flex; justify-content:space-between; margin-bottom:6px; font-size:12px;">
+            <span class="ui-telemetry-stat">{{ _('Storage: <strong>%(pct)s%%</strong>', pct=storage.pct|int) }}</span>
+            <span class="ui-telemetry-stat">{{ _('<strong>%(free)s</strong> free', free=storage.free_str) }}</span>
+          </div>
+          <div class="ui-meter-track" role="progressbar" aria-label="{{ _('Storage usage') }}" aria-valuenow="{{ storage.pct|int }}" aria-valuemin="0" aria-valuemax="100">
+            <div id="bar-disk" class="ui-meter-fill" style="width: {{ storage.pct|int }}%;"></div>
+          </div>
+        </div>
+        <div style="font-size:12px; color:var(--nebula-text-muted);">
+          {{ _('Archive: <strong>%(channels)s</strong> channels • <strong>%(vods)s</strong> VODs', channels=streamers|length, vods=dashboard.vod_count) }}
+        </div>
+      </div>
+      {% endif %}
+
+      <!-- Widget 5: Direct-stream watch -->
+      {% if session.user_role != 'member' %}
+      <div class="nebula-side-widget">
+        <div class="nebula-widget-head">
+          <h3>{{ _('Twitch live stream') }}</h3>
+        </div>
+        <form action="/live/watch" method="post" style="display:flex; gap:8px; margin-top:8px;">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+          <input type="text" name="channel" placeholder="{{ _('Twitch channel name…') }}" aria-label="{{ _('Twitch channel name') }}" required style="flex:1; min-width:0; padding:7px 10px; background:rgba(18, 22, 23,0.8); border:1px solid var(--nebula-field-edge); border-radius:6px; color:#FFF; font-size:13px;">
+          <button type="submit" style="padding:7px 12px; font-size:13px; font-weight:600; background:var(--nebula-accent-primary); color:#FFF; border:none; border-radius:6px; cursor:pointer; flex-shrink:0;">{{ _('Watch') }}</button>
+        </form>
+      </div>
+      {% endif %}
+    </aside>
+    {% endif %}
+  </div>
+{% endblock %}
+
+{% block scripts %}
+  <script src="{{ url_for('static', filename='dashboard_live.js', v=ASSET_VERSION) }}"></script>
+{% endblock %}

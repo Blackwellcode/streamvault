@@ -1,0 +1,121 @@
+<!doctype html>
+<html lang="{{ html_lang }}">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>{{ _('Traffic') }} – {{ _('Admin') }}</title>
+    {% include 'components/styles.html' %}
+  </head>
+  <body class="page-admin page-admin-traffic {{ theme_class }} ui-platform">
+
+        {% include 'components/sidebar.html' %}
+
+    <div class="main">
+      <div class="header traffic-header">
+        <div>
+          <h1 class="page-title">{{ _('Traffic overview') }}</h1>
+          <p class="traffic-lead">{{ _('Users A–Z · last %(days)s days (%(since)s – %(until)s). Heatmap = presence, bars = login/pages/video/chat per day.', days=overview.days, since=overview.since, until=overview.until) }}</p>
+        </div>
+        <a class="btn-primary traffic-back" href="{{ url_for('admin_view') }}">{{ _('Back to user management') }}</a>
+      </div>
+
+      <div class="traffic-toolbar">
+        <div class="traffic-legend" aria-label="{{ _('Legend') }}">
+          <span><i class="swatch logins"></i> {{ _('Login') }}</span>
+          <span><i class="swatch pages"></i> {{ _('Pages') }}</span>
+          <span><i class="swatch media"></i> {{ _('Video') }}</span>
+          <span><i class="swatch chats"></i> {{ _('Chat') }}</span>
+          <span class="traffic-heat-legend"><i class="heat-swatch l1"></i><i class="heat-swatch l2"></i><i class="heat-swatch l3"></i><i class="heat-swatch l4"></i> {{ _('Intensity') }}</span>
+        </div>
+        <div class="traffic-filters">
+          <a class="chip{% if days == 30 %} is-on{% endif %}" href="{{ url_for('admin_traffic_view', days=30, show=show) }}">{{ _('%(num)s days', num=30) }}</a>
+          <a class="chip{% if days == 90 %} is-on{% endif %}" href="{{ url_for('admin_traffic_view', days=90, show=show) }}">{{ _('%(num)s days', num=90) }}</a>
+          <a class="chip{% if show == 'all' %} is-on{% endif %}" href="{{ url_for('admin_traffic_view', days=days, show='all') }}">{{ _('All (%(count)s)', count=overview.cards|length) }}</a>
+          <a class="chip{% if show == 'inactive' %} is-on{% endif %}" href="{{ url_for('admin_traffic_view', days=days, show='inactive') }}">{{ _('Inactive (%(count)s)', count=overview.inactive_count) }}</a>
+        </div>
+      </div>
+
+      {% if not cards %}
+      <div class="panel">
+        <p class="muted" style="margin:0;">{{ _('No accounts match this filter.') }}</p>
+      </div>
+      {% else %}
+      <h2 class="sr-only">{{ _('Accounts') }}</h2>
+      <div class="traffic-grid">
+        {% for card in cards %}
+        <article class="panel traffic-card{% if card.inactive %} is-inactive{% endif %}{% if not card.active %} is-disabled{% endif %}">
+          <header class="traffic-card-head">
+            <div>
+              <h3>{{ card.username }}</h3>
+              <div class="traffic-meta">
+                {{ role_label(card.role) }}
+                · {{ _('last seen %(when)s', when=card.last_seen_label) }}
+                {% if card.inactive %}<span class="traffic-pill warn">{{ _('≥30 days quiet') }}</span>{% endif %}
+                {% if not card.active %}<span class="traffic-pill">{{ _('disabled') }}</span>{% endif %}
+              </div>
+            </div>
+            <div class="traffic-total" title="{{ _('Total in period') }}">{{ card.totals.total }}</div>
+          </header>
+
+          <div class="traffic-eval">
+            <div><span>{{ _('Active') }}</span><strong>{{ card.active_days }}/{{ overview.days }}</strong></div>
+            <div><span>{{ _('Avg. active') }}</span><strong>{{ card.avg_active }}</strong></div>
+            <div><span>{{ _('Peak') }}</span><strong>{{ card.peak_day_label }}{% if card.peak_day_total %} · {{ card.peak_day_total }}{% endif %}</strong></div>
+            <div><span>{{ _('Quiet') }}</span><strong>{{ card.quiet_days }}</strong></div>
+          </div>
+
+          <div class="traffic-heat" role="img" aria-label="{{ _('Presence %(user)s', user=card.username) }}">
+            {% for cell in card.heat %}
+            <span class="heat-cell l{{ cell.level }}" title="{{ cell.title }}"></span>
+            {% endfor %}
+          </div>
+
+          <div class="traffic-chart-wrap{% if card.peak <= 0 %} no-scale{% endif %}">
+            {% if card.peak > 0 %}
+            <div class="traffic-chart-scale" aria-hidden="true">
+              <span>{{ card.peak }}</span>
+              <span>0</span>
+            </div>
+            {% endif %}
+            <svg class="traffic-chart" viewBox="0 0 {{ card.chart_width }} {{ card.chart_height }}" width="100%" height="88" preserveAspectRatio="none" role="img" aria-label="{{ _('Daily activity %(user)s', user=card.username) }}">
+              <line x1="0" y1="{{ card.plot_height }}" x2="{{ card.chart_width }}" y2="{{ card.plot_height }}" class="chart-axis"></line>
+              {% for bar in card.bars %}
+              <g>
+                {% if not bar.stacks %}
+                <rect x="{{ bar.x }}" y="{{ card.plot_height - 2 }}" width="{{ bar.w }}" height="2" rx="1" class="bar-empty"></rect>
+                {% endif %}
+                {% for stack in bar.stacks %}
+                <rect x="{{ bar.x }}" y="{{ stack.y }}" width="{{ bar.w }}" height="{{ stack.h }}" rx="1" class="bar-{{ stack.kind }}">
+                  <title>{{ bar.title }}</title>
+                </rect>
+                {% endfor %}
+              </g>
+              {% endfor %}
+              {% for label in card.axis_labels %}
+              <text x="{{ label.x }}" y="{{ label.y }}" class="chart-label" text-anchor="middle" font-size="9" fill="currentColor" opacity="0.6">{{ label.text }}</text>
+              {% endfor %}
+            </svg>
+          </div>
+
+          {% if card.totals.total > 0 %}
+          <div class="traffic-mix" title="{{ _('Share of period') }}">
+            {% if card.shares.logins %}<span class="mix-logins" style="width:{{ card.shares.logins }}%"></span>{% endif %}
+            {% if card.shares.pages %}<span class="mix-pages" style="width:{{ card.shares.pages }}%"></span>{% endif %}
+            {% if card.shares.media %}<span class="mix-media" style="width:{{ card.shares.media }}%"></span>{% endif %}
+            {% if card.shares.chats %}<span class="mix-chats" style="width:{{ card.shares.chats }}%"></span>{% endif %}
+          </div>
+          {% endif %}
+
+          <dl class="traffic-stats">
+            <div><dt>{{ _('Login') }}</dt><dd>{{ card.totals.logins }}</dd></div>
+            <div><dt>{{ _('Pages') }}</dt><dd>{{ card.totals.pages }}</dd></div>
+            <div><dt>{{ _('Video') }}</dt><dd>{{ card.totals.media }}</dd></div>
+            <div><dt>{{ _('Chat') }}</dt><dd>{{ card.totals.chats }}</dd></div>
+          </dl>
+        </article>
+        {% endfor %}
+      </div>
+      {% endif %}
+    </div>
+  </body>
+</html>

@@ -1,0 +1,91 @@
+{% extends 'base.html' %}
+
+{% block title %}{{ _('Chat tracker & global search') }} — StreamVault{% endblock %}
+{% block page_title %}{{ _('Chat tracker & global search') }}{% endblock %}
+{% block page_subtitle %}{{ _('Full-text search across chat logs, metadata and VOD archives') }}{% endblock %}
+
+{% block header_actions %}
+  <a href="{{ url_for('index') }}" class="ui-btn ui-btn-secondary">
+    <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="19" y1="12" x2="5" y2="12"/><polyline points="12 19 5 12 12 5"/></svg>
+    {{ _('Back to dashboard') }}
+  </a>
+{% endblock %}
+
+{% block content %}
+  <!-- Global Search Panel -->
+  <section class="ui-card-panel" style="margin-bottom: 24px;">
+    <div class="ui-panel-head">
+      <h2>{{ _('Full-text search query') }}</h2>
+      <span style="font-size: 12px; color: var(--ui-text-muted);">{{ _('Streamers, VODs & chat histories') }}</span>
+    </div>
+    <form method="get" style="display: flex; gap: 12px; flex-wrap: wrap;">
+      <div style="flex: 1; min-width: min(260px, 100%);">
+        <input name="global" type="search" aria-label="{{ _('Full-text search query') }}" placeholder="{{ _('Search term (e.g. player name, chat message, date)…') }}" value="{{ global_query }}" class="ui-input-field" style="width: 100%;">
+      </div>
+      <button type="submit" class="ui-btn ui-btn-primary">
+        <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+        {{ _('Search') }}
+      </button>
+    </form>
+  </section>
+
+  <!-- Results View -->
+  {% if results or vod_results %}
+  <section>
+    <div class="ui-section-header">
+      <h2>{{ _('Matches found') }}</h2>
+    </div>
+
+    {% if vod_results %}
+    <h3 style="font-size: 14px; font-weight: 700; color: var(--ui-text-secondary); margin-bottom: 12px; text-transform: uppercase; letter-spacing: 0.04em;">{{ _('VOD recordings (%(count)s)', count=vod_results|length) }}</h3>
+    <div class="ui-video-grid" style="margin-bottom: 32px;">
+      {% for f in vod_results %}
+      <article class="ui-video-card">
+        <div class="ui-thumb-frame">
+          <a href="{{ f.url }}" tabindex="-1" aria-hidden="true">
+            {% if f.thumb_url %}<img src="{{ f.thumb_url }}" alt="" loading="lazy">{% endif %}
+          </a>
+        </div>
+        <div class="ui-video-meta">
+          <a href="{{ f.url }}" class="ui-video-title">{{ f.title }}</a>
+          <div class="ui-video-subline">
+            <span>{{ f.streamer }}</span> • <span>{{ f.date_str }}</span>
+          </div>
+        </div>
+      </article>
+      {% endfor %}
+    </div>
+    {% endif %}
+
+    {% if results %}
+    <h3 style="font-size: 14px; font-weight: 700; color: var(--ui-text-secondary); margin-bottom: 12px; text-transform: uppercase; letter-spacing: 0.04em;">{{ _('Chat messages') }}</h3>
+    <div class="ui-card-panel" style="padding: 0; overflow-x: auto;">
+      <table style="width: 100%; border-collapse: collapse; font-size: 13px; text-align: left;">
+        <thead>
+          <tr style="border-bottom: 1px solid var(--ui-border-subtle); color: var(--ui-text-muted);">
+            <th style="padding: 12px 16px;">{{ _('Time') }}</th>
+            <th style="padding: 12px 16px;">{{ _('Channel') }}</th>
+            <th style="padding: 12px 16px;">{{ _('User') }}</th>
+            <th style="padding: 12px 16px;">{{ _('Message') }}</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for r in results %}
+          <tr style="border-bottom: 1px solid var(--ui-border-subtle);">
+            <td style="padding: 10px 16px; font-family: var(--ui-font-mono); color: var(--ui-text-muted); font-size: 12px;"><a href="{{ r.link }}" style="color: inherit;">{{ r.time_str }}</a></td>
+            <td style="padding: 10px 16px; font-weight: 600; color: var(--ui-text-primary);">{{ r.streamer }}</td>
+            <td style="padding: 10px 16px; color: var(--ui-brand-crimson); font-weight: 600;">{{ r.user }}</td>
+            <td style="padding: 10px 16px; color: var(--ui-text-secondary);">{{ r.msg_html }}</td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    {% endif %}
+  </section>
+  {% elif global_query %}
+  <div class="ui-card-panel" style="text-align: center; padding: 40px; color: var(--ui-text-muted);">
+    {{ _('No matches found for "%(query)s".', query=global_query) }}
+  </div>
+  {% endif %}
+{% endblock %}

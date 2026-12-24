@@ -1,0 +1,1037 @@
+{% extends 'base.html' %}
+
+{% block title %}{{ _('Users & groups') }} — StreamVault{% endblock %}
+{% block page_title %}{{ _('Users & groups') }}{% endblock %}
+{% block page_subtitle %}{{ _('Dynamic user account and group management with granular stream and permission control') }}{% endblock %}
+
+{% block header_actions %}
+  <button type="button" class="ui-btn ui-btn-primary" data-open-modal="modal-add-user">
+    <svg aria-hidden="true" focusable="false" xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><line x1="19" y1="8" x2="19" y2="14"/><line x1="22" y1="11" x2="16" y2="11"/></svg>
+    {{ _('New user') }}
+  </button>
+  <button type="button" class="ui-btn ui-btn-secondary" data-open-modal="modal-add-group">
+    <svg aria-hidden="true" focusable="false" xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>
+    {{ _('New group') }}
+  </button>
+  <a href="{{ url_for('admin_view') }}" class="ui-btn ui-btn-secondary">
+    <svg aria-hidden="true" focusable="false" xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="19" y1="12" x2="5" y2="12"/><polyline points="12 19 5 12 12 5"/></svg>
+    {{ _('System settings') }}
+  </a>
+{% endblock %}
+
+{% block head %}
+<style>
+  .rbac-nav-tabs {
+    display: flex; gap: 8px; border-bottom: 1px solid var(--ui-border-subtle); margin-bottom: 24px; padding-bottom: 2px;
+    overflow-x: auto; scrollbar-width: thin;
+  }
+  .rbac-tab-btn {
+    background: transparent; border: none; color: var(--ui-text-secondary); font-size: 14px; font-weight: 600; padding: 10px 18px;
+    border-radius: var(--ui-radius-md) var(--ui-radius-md) 0 0; cursor: pointer; display: flex; align-items: center; gap: 8px;
+    transition: all 0.15s ease; border-bottom: 2px solid transparent; margin-bottom: -3px;
+    flex-shrink: 0; white-space: nowrap;
+  }
+  .rbac-tab-btn:hover { color: var(--ui-text-primary); background: rgba(255, 255, 255, 0.03); }
+  .rbac-tab-btn.is-active { color: var(--nebula-accent-text); border-bottom-color: var(--nebula-accent-primary); background: rgba(34, 168, 152, 0.08); }
+  .rbac-tab-badge { background: rgba(255, 255, 255, 0.1); color: var(--ui-text-secondary); font-size: 12px; font-weight: 700; padding: 2px 7px; border-radius: 999px; }
+  .rbac-tab-btn.is-active .rbac-tab-badge { background: rgba(34, 168, 152, 0.25); color: #FFF; }
+  .rbac-table-wrap { background: var(--ui-bg-surface); border: 1px solid var(--ui-border-subtle); border-radius: var(--ui-radius-lg); overflow-x: auto; box-shadow: var(--ui-shadow-sm); }
+  .rbac-table { width: 100%; border-collapse: collapse; text-align: left; font-size: 13px; }
+  .rbac-table th { background: var(--ui-bg-surface-raised); color: var(--ui-text-muted); font-size: 12px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.06em; padding: 14px 18px; border-bottom: 1px solid var(--ui-border-subtle); }
+  .rbac-table td { padding: 14px 18px; border-bottom: 1px solid rgba(46, 55, 57, 0.4); color: var(--ui-text-primary); vertical-align: middle; }
+  .rbac-table tr:last-child td { border-bottom: none; }
+  .rbac-table tr:hover td { background: var(--ui-bg-surface-hover); }
+  .rbac-badge { display: inline-flex; align-items: center; gap: 5px; padding: 3px 8px; border-radius: var(--ui-radius-sm); font-size: 12px; font-weight: 600; line-height: 1.2; }
+  .rbac-badge-admin { background: rgba(34, 168, 152, 0.2); color: var(--nebula-accent-highlight); border: 1px solid rgba(34, 168, 152, 0.4); }
+  .rbac-badge-mod { background: rgba(34, 168, 152, 0.2); color: var(--nebula-accent-cyan); border: 1px solid rgba(34, 168, 152, 0.4); }
+  .rbac-badge-viewer { background: rgba(162, 174, 200, 0.15); color: var(--nebula-text-secondary); border: 1px solid rgba(162, 174, 200, 0.25); }
+  .rbac-badge-custom { background: rgba(72, 214, 162, 0.15); color: var(--nebula-status-success); border: 1px solid rgba(72, 214, 162, 0.3); }
+  .rbac-badge-system { background: rgba(95, 212, 192, 0.15); color: #D4A5FF; border: 1px solid rgba(95, 212, 192, 0.35); font-weight: 700; }
+  .rbac-badge-custom-grp { background: rgba(140, 200, 216, 0.15); color: var(--nebula-accent-cyan); border: 1px solid rgba(140, 200, 216, 0.35); }
+  .rbac-badge-active { background: rgba(72, 214, 162, 0.15); color: var(--nebula-status-success); border: 1px solid rgba(72, 214, 162, 0.4); }
+  .rbac-badge-inactive { background: rgba(240, 68, 88, 0.15); color: var(--nebula-status-live); border: 1px solid rgba(240, 68, 88, 0.4); }
+  .rbac-perm-chips { display: flex; flex-wrap: wrap; gap: 6px; max-width: 520px; }
+  .rbac-chip { display: inline-flex; align-items: center; gap: 4px; padding: 2px 7px; border-radius: 4px; font-size: 12px; font-weight: 500; }
+  .rbac-chip-on { background: rgba(72, 214, 162, 0.12); color: var(--nebula-status-success); border: 1px solid rgba(72, 214, 162, 0.25); }
+  .rbac-chip-off { background: rgba(127, 140, 139, 0.08); color: var(--nebula-text-muted); border: 1px solid rgba(127, 140, 139, 0.18); text-decoration: line-through; opacity: 0.6; }
+  .rbac-chip-channel-all { background: rgba(95, 212, 192, 0.15); color: var(--nebula-accent-highlight); border: 1px solid rgba(95, 212, 192, 0.35); font-weight: 600; }
+  .rbac-chip-channel-custom { background: rgba(140, 200, 216, 0.15); color: var(--nebula-accent-cyan); border: 1px solid rgba(140, 200, 216, 0.35); font-weight: 600; }
+  .rbac-actions { display: flex; gap: 8px; align-items: center; }
+  .rbac-btn-icon { background: transparent; border: 1px solid var(--ui-border-subtle); color: var(--ui-text-secondary); width: 32px; height: 32px; border-radius: var(--ui-radius-sm); display: inline-flex; align-items: center; justify-content: center; cursor: pointer; transition: all 0.15s ease; }
+  .rbac-btn-icon:hover { color: var(--ui-text-primary); background: var(--ui-bg-surface-active); border-color: var(--ui-border-medium); }
+  .rbac-btn-icon.danger:hover { color: var(--nebula-status-live); background: rgba(240, 68, 88, 0.12); border-color: rgba(240, 68, 88, 0.35); }
+  .rbac-modal-backdrop { display: none; position: fixed; inset: 0; background: rgba(14, 17, 18, 0.85); backdrop-filter: blur(4px); z-index: 1000; align-items: center; justify-content: center; padding: 16px; }
+  .rbac-modal-backdrop.is-open { display: flex; }
+  dialog.rbac-modal-backdrop { width: 100%; height: 100%; max-width: none; max-height: none; margin: 0; border: 0; color: inherit; }
+  dialog.rbac-modal-backdrop::backdrop { background: transparent; }
+  .rbac-modal { background: var(--ui-bg-surface); border: 1px solid var(--ui-border-medium); border-radius: var(--ui-radius-lg); box-shadow: var(--ui-shadow-lg); width: 100%; max-width: 580px; max-height: 90vh; overflow-y: auto; animation: rbacModalFadeIn 0.18s ease-out; }
+  @keyframes rbacModalFadeIn { from { opacity: 0; transform: scale(0.97) translateY(-8px); } to { opacity: 1; transform: scale(1) translateY(0); } }
+  .rbac-modal-head { background: var(--ui-bg-surface-raised); padding: 18px 24px; border-bottom: 1px solid var(--ui-border-subtle); display: flex; align-items: center; justify-content: space-between; position: sticky; top: 0; z-index: 2; }
+  .rbac-modal-head :is(h2, h3) { margin: 0; font-size: 16px; font-weight: 700; color: var(--ui-text-primary); }
+  .rbac-modal-close { background: transparent; border: none; color: var(--ui-text-muted); font-size: 20px; cursor: pointer; line-height: 1; padding: 4px; }
+  .rbac-modal-close:hover { color: #FFF; }
+  .rbac-modal-body { padding: 24px; display: flex; flex-direction: column; gap: 16px; }
+  .rbac-modal-foot { background: var(--ui-bg-surface-raised); padding: 16px 24px; border-top: 1px solid var(--ui-border-subtle); display: flex; justify-content: flex-end; gap: 10px; position: sticky; bottom: 0; z-index: 2; }
+  .rbac-form-group { display: flex; flex-direction: column; gap: 6px; }
+  .rbac-form-group label, .rbac-group-label { font-size: 12px; font-weight: 600; color: var(--ui-text-secondary); text-transform: uppercase; letter-spacing: 0.04em; }
+  .rbac-input, .rbac-select { background: var(--ui-bg-canvas); border: 1px solid var(--ui-border-medium); border-radius: var(--ui-radius-md); color: var(--ui-text-primary); padding: 10px 14px; font-size: 14px; outline: none; transition: border-color 0.15s ease; }
+  .rbac-input:focus, .rbac-select:focus { border-color: var(--nebula-accent-primary); box-shadow: 0 0 0 2px rgba(34, 168, 152, 0.2); }
+  .rbac-checkbox-list { display: flex; flex-direction: column; gap: 8px; background: var(--ui-bg-canvas); padding: 12px 16px; border-radius: var(--ui-radius-md); border: 1px solid var(--ui-border-subtle); }
+  .rbac-checkbox-label { display: flex; align-items: center; gap: 10px; font-size: 13px; color: var(--ui-text-primary); cursor: pointer; }
+  .rbac-checkbox-label input[type="checkbox"] { accent-color: var(--nebula-accent-primary); width: 16px; height: 16px; }
+  #rbac-toast-container { position: fixed; bottom: 24px; right: 24px; z-index: 2000; display: flex; flex-direction: column; gap: 10px; }
+  .rbac-toast { background: var(--ui-bg-surface-raised); border: 1px solid var(--ui-border-medium); border-left: 4px solid var(--nebula-accent-primary); color: var(--ui-text-primary); padding: 12px 18px; border-radius: var(--ui-radius-md); box-shadow: var(--ui-shadow-lg); font-size: 13px; display: flex; align-items: center; gap: 10px; min-width: 280px; max-width: 440px; animation: rbacToastIn 0.2s ease-out; }
+  .rbac-toast.success { border-left-color: var(--nebula-status-success); }
+  .rbac-toast.error { border-left-color: var(--nebula-status-live); }
+  @keyframes rbacToastIn { from { opacity: 0; transform: translateY(12px); } to { opacity: 1; transform: translateY(0); } }
+</style>
+{% endblock %}{% block content %}
+<div style="max-width: 1400px; margin: 0 auto;">
+  <div class="rbac-nav-tabs" role="tablist" aria-label="{{ _('Users & groups') }}">
+    <button type="button" class="rbac-tab-btn is-active" id="tab-btn-users" role="tab" aria-selected="true" aria-controls="section-users" data-rbac-tab="users">
+      <svg aria-hidden="true" focusable="false" xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>
+      {{ _('User accounts') }}
+      <span class="rbac-tab-badge" id="badge-users-count">{{ users|length }}</span>
+    </button>
+    <button type="button" class="rbac-tab-btn" id="tab-btn-groups" role="tab" aria-selected="false" aria-controls="section-groups" tabindex="-1" data-rbac-tab="groups">
+      <svg aria-hidden="true" focusable="false" xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect width="18" height="18" x="3" y="3" rx="2"/><path d="M9 17v-4"/><path d="M9 9h.01"/><path d="M15 17v-8"/><path d="M15 9h.01"/></svg>
+      {{ _('User groups & permissions') }}
+      <span class="rbac-tab-badge" id="badge-groups-count">{{ groups|length }}</span>
+    </button>
+  </div>
+
+  <!-- TAB 1: USERS SECTION -->
+  <section id="section-users" class="rbac-tab-section" role="tabpanel" aria-labelledby="tab-btn-users">
+    <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 16px; gap: 16px; flex-wrap: wrap;">
+      <div style="flex: 1; max-width: 360px;">
+        <input type="text" id="users-search-input" class="rbac-input" placeholder="{{ _('Search user, email or group…') }}" aria-label="{{ _('Search user, email or group…') }}" style="width: 100%;">
+      </div>
+      <div style="font-size: 12px; color: var(--ui-text-muted);">
+        {% set users_total %}<span style="color: #FFF; font-weight: 600;">{{ users|length }}</span>{% endset %}{{ _('Total: %(count)s registered accounts', count=users_total) }}
+      </div>
+    </div>
+
+    <div class="rbac-table-wrap">
+      <table class="rbac-table" id="table-users">
+        <thead>
+          <tr>
+            <th>{{ _('User') }}</th>
+            <th>{{ _('Email') }}</th>
+            <th>{{ _('User group') }}</th>
+            <th>{{ _('Status') }}</th>
+            <th>{{ _('Last active') }}</th>
+            <th style="text-align: right;">{{ _('Actions') }}</th>
+          </tr>
+        </thead>
+        <tbody id="users-tbody">
+          {% for u in users %}
+          <tr id="user-row-{{ u.username }}" data-username="{{ u.username }}" data-email="{{ u.email }}" data-group="{{ u.group_name }}">
+            <td>
+              <div style="display: flex; align-items: center; gap: 10px;">
+                <div style="width: 32px; height: 32px; border-radius: 50%; background: var(--nebula-accent-primary); display: flex; align-items: center; justify-content: center; font-size: 12px; font-weight: 700; color: #FFF;">
+                  {{ u.username[:1].upper() }}
+                </div>
+                <div>
+                  <div style="font-weight: 600; color: #FFF; display: flex; align-items: center; gap: 6px;">
+                    <span>{{ u.username }}</span>
+                    {% if u.is_system_admin %}
+                    <span class="rbac-badge rbac-badge-admin" style="font-size: 12px; padding: 1px 5px;">ENV ADMIN</span>
+                    {% endif %}
+                  </div>
+                </div>
+              </div>
+            </td>
+            <td>
+              {% if u.email %}
+              <span style="color: var(--ui-text-secondary); font-family: var(--ui-font-mono); font-size: 12px;">{{ u.email }}</span>
+              {% else %}
+              <span style="color: var(--ui-text-muted); font-size: 12px;">—</span>
+              {% endif %}
+            </td>
+            <td>
+              {% if u.group_name == 'Administrator' %}
+              <span class="rbac-badge rbac-badge-admin">{{ u.group_name }}</span>
+              {% elif u.group_name == 'Moderator' %}
+              <span class="rbac-badge rbac-badge-mod">{{ u.group_name }}</span>
+              {% elif u.group_name == 'Viewer' %}
+              <span class="rbac-badge rbac-badge-viewer">{{ u.group_name }}</span>
+              {% else %}
+              <span class="rbac-badge rbac-badge-custom">{{ u.group_name }}</span>
+              {% endif %}
+            </td>
+            <td>
+              {% if u.active %}
+              <span class="rbac-badge rbac-badge-active">{{ _('Active') }}</span>
+              {% else %}
+              <span class="rbac-badge rbac-badge-inactive">{{ _('Blocked') }}</span>
+              {% endif %}
+            </td>
+            <td style="color: var(--ui-text-muted); font-size: 12px; white-space: nowrap;">
+              {% if u.last_seen_at %}
+              {{ _('active') }}
+              {% elif u.last_login_at %}
+              {{ _('logged in') }}
+              {% else %}
+              {{ _('Never') }}
+              {% endif %}
+            </td>
+            <td style="text-align: right;">
+              <div class="rbac-actions" style="justify-content: flex-end;">
+                <button type="button" class="rbac-btn-icon" title="{{ _('Edit user') }}" aria-label="{{ _('Edit user') }} {{ u.username }}" data-edit-user="{{ u.username }}" data-email="{{ u.email or '' }}" data-group-id="{{ u.group_id or 3 }}" data-active="{{ 1 if u.active else 0 }}">
+                  <svg aria-hidden="true" focusable="false" xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/><path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"/></svg>
+                </button>
+                {% if not u.is_system_admin and u.username.lower() != (current_username or '').lower() %}
+                <button type="button" class="rbac-btn-icon danger" title="{{ _('Delete user') }}" aria-label="{{ _('Delete user') }} {{ u.username }}" data-delete-user="{{ u.username }}">
+                  <svg aria-hidden="true" focusable="false" xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="3 6 5 6 21 6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg>
+                </button>
+                {% endif %}
+              </div>
+            </td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </section>
+
+  <!-- TAB 2: GROUPS SECTION -->
+  <section id="section-groups" class="rbac-tab-section" role="tabpanel" aria-labelledby="tab-btn-groups" style="display: none;">
+    <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 16px; gap: 16px; flex-wrap: wrap;">
+      <div style="font-size: 13px; color: var(--ui-text-secondary);">
+        {{ _('Configure dynamic permissions for streams, the video archive and channel access.') }}
+      </div>
+      <div style="font-size: 12px; color: var(--ui-text-muted);">
+        {% set groups_total %}<span style="color: #FFF; font-weight: 600;">{{ groups|length }}</span>{% endset %}{{ _('Total: %(count)s user groups', count=groups_total) }}
+      </div>
+    </div>
+
+    <div class="rbac-table-wrap">
+      <table class="rbac-table" id="table-groups">
+        <thead>
+          <tr>
+            <th>{{ _('Group') }}</th>
+            <th>{{ _('Type') }}</th>
+            <th>{{ _('Members') }}</th>
+            <th>{{ _('Stream & channel access') }}</th>
+            <th>{{ _('Feature permissions') }}</th>
+            <th style="text-align: right;">{{ _('Actions') }}</th>
+          </tr>
+        </thead>
+        <tbody id="groups-tbody">
+          {% for g in groups %}
+          <tr id="group-row-{{ g.id }}">
+            <td>
+              <div style="font-weight: 600; color: #FFF; font-size: 14px;">{{ g.name }}</div>
+              {% if g.description %}
+              <div style="font-size: 12px; color: var(--ui-text-muted); margin-top: 2px;">{{ g.description }}</div>
+              {% endif %}
+            </td>
+            <td>
+              {% if g.is_system %}
+              <span class="rbac-badge rbac-badge-system">{{ _('System group') }}</span>
+              {% else %}
+              <span class="rbac-badge rbac-badge-custom-grp">{{ _('Custom') }}</span>
+              {% endif %}
+            </td>
+            <td>
+              <span style="font-weight: 600; color: #FFF;">{{ g.member_count or 0 }}</span>
+              <span style="color: var(--ui-text-muted); font-size: 12px;"> {{ _('users') }}</span>
+            </td>
+            <td>
+              {% if g.permissions.access_all_channels %}
+                {% if g.permissions.disabled_channels %}
+                <div style="display:flex; flex-direction:column; gap:4px;">
+                  <span class="rbac-chip rbac-chip-channel-all">
+                    <svg aria-hidden="true" focusable="false" xmlns="http://www.w3.org/2000/svg" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="20 6 9 17 4 12"/></svg>
+                    {{ _('All streams (+ auto-new)') }}
+                  </span>
+                  <span style="font-size:12px; color:var(--nebula-status-live); font-weight:500;">
+                    {{ _('Blocked (%(count)s): %(list)s', count=g.permissions.disabled_channels|length, list=g.permissions.disabled_channels|join(', ')) }}
+                  </span>
+                </div>
+                {% else %}
+                <span class="rbac-chip rbac-chip-channel-all">
+                  <svg aria-hidden="true" focusable="false" xmlns="http://www.w3.org/2000/svg" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="20 6 9 17 4 12"/></svg>
+                  {{ _('All streams (+ auto-new)') }}
+                </span>
+                {% endif %}
+              {% else %}
+                <div style="display:flex; flex-direction:column; gap:4px;">
+                  <span class="rbac-chip rbac-chip-channel-custom">
+                    {{ ngettext('%(num)d folder allowed', '%(num)d folders allowed', (g.permissions.allowed_channels or [])|length) }}
+                  </span>
+                  {% if g.permissions.allowed_channels %}
+                  <span style="font-size:12px; color:var(--ui-text-muted);">
+                    {{ g.permissions.allowed_channels|join(', ') }}
+                  </span>
+                  {% endif %}
+                </div>
+              {% endif %}
+            </td>
+            <td>
+              <div class="rbac-perm-chips">
+                <span class="rbac-chip {% if g.permissions.can_view_streams %}rbac-chip-on{% else %}rbac-chip-off{% endif %}">{{ _('View streams') }}</span>
+                <span class="rbac-chip {% if g.permissions.can_download_archive %}rbac-chip-on{% else %}rbac-chip-off{% endif %}">{{ _('Archive download') }}</span>
+                <span class="rbac-chip {% if g.permissions.can_upload_videos %}rbac-chip-on{% else %}rbac-chip-off{% endif %}">{{ _('Video upload') }}</span>
+                <span class="rbac-chip {% if g.permissions.can_delete_videos %}rbac-chip-on{% else %}rbac-chip-off{% endif %}">{{ _('Delete videos') }}</span>
+                <span class="rbac-chip {% if g.permissions.can_manage_users %}rbac-chip-on{% else %}rbac-chip-off{% endif %}">{{ _('User management') }}</span>
+              </div>
+            </td>
+            <td style="text-align: right;">
+              <div class="rbac-actions" style="justify-content: flex-end;">
+                <button type="button" class="rbac-btn-icon" title="{{ _('Edit group') }}" aria-label="{{ _('Edit group') }} {{ g.name }}" data-edit-group="{{ g.id }}" data-name="{{ g.name }}" data-desc="{{ g.description or '' }}" data-system="{{ 1 if g.is_system else 0 }}" data-perms='{{ g.permissions|tojson }}'>
+                  <svg aria-hidden="true" focusable="false" xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/><path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"/></svg>
+                </button>
+                {% if not g.is_system %}
+                <button type="button" class="rbac-btn-icon danger" title="{{ _('Delete group') }}" aria-label="{{ _('Delete group') }} {{ g.name }}" data-delete-group="{{ g.id }}" data-name="{{ g.name }}">
+                  <svg aria-hidden="true" focusable="false" xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="3 6 5 6 21 6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg>
+                </button>
+                {% endif %}
+              </div>
+            </td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </section>
+</div><!-- MODAL: ADD USER -->
+<dialog id="modal-add-user" class="rbac-modal-backdrop" aria-labelledby="modal-add-user-title">
+  <div class="rbac-modal">
+    <div class="rbac-modal-head">
+      <h2 id="modal-add-user-title">{{ _('Create new user') }}</h2>
+      <button type="button" class="rbac-modal-close" data-close-modal="modal-add-user" aria-label="{{ _('Close') }}">&times;</button>
+    </div>
+    <form id="form-add-user" data-rbac-submit="handleAddUser">
+      <div class="rbac-modal-body">
+        <div class="rbac-form-group">
+          <label for="add-user-name">{{ _('Username') }} *</label>
+          <input type="text" id="add-user-name" class="rbac-input" required minlength="3" maxlength="32" placeholder="{{ _('e.g. john_doe') }}">
+        </div>
+        <div class="rbac-form-group">
+          <label for="add-user-email">{{ _('Email address (optional)') }}</label>
+          <input type="email" id="add-user-email" class="rbac-input" placeholder="{{ _('user@example.com') }}">
+        </div>
+        <div class="rbac-form-group">
+          <label for="add-user-pass">{{ _('Initial password') }} *</label>
+          <input type="password" id="add-user-pass" class="rbac-input" required minlength="8" placeholder="{{ _('At least 8 characters') }}">
+        </div>
+        <div class="rbac-form-group">
+          <label for="add-user-group">{{ _('User group') }} *</label>
+          <select id="add-user-group" class="rbac-select">
+            {% for g in groups %}
+            <option value="{{ g.id }}" {% if g.name == 'Viewer' %}selected{% endif %}>{{ g.name }}</option>
+            {% endfor %}
+          </select>
+        </div>
+        <div class="rbac-form-group">
+          <label class="rbac-checkbox-label">
+            <input type="checkbox" id="add-user-active" checked>
+            <span>{{ _('Activate account immediately') }}</span>
+          </label>
+        </div>
+      </div>
+      <div class="rbac-modal-foot">
+        <button type="button" class="ui-btn ui-btn-secondary" data-close-modal="modal-add-user">{{ _('Cancel') }}</button>
+        <button type="submit" class="ui-btn ui-btn-primary">{{ _('Create user') }}</button>
+      </div>
+    </form>
+  </div>
+</dialog>
+
+<!-- MODAL: EDIT USER -->
+<dialog id="modal-edit-user" class="rbac-modal-backdrop" aria-labelledby="modal-edit-user-title">
+  <div class="rbac-modal">
+    <div class="rbac-modal-head">
+      <h2 id="modal-edit-user-title">{{ _('Edit user') }}</h2>
+      <button type="button" class="rbac-modal-close" data-close-modal="modal-edit-user" aria-label="{{ _('Close') }}">&times;</button>
+    </div>
+    <form id="form-edit-user" data-rbac-submit="handleEditUser">
+      <input type="hidden" id="edit-user-original">
+      <div class="rbac-modal-body">
+        <div class="rbac-form-group">
+          <label for="edit-user-name">{{ _('Username') }}</label>
+          <input type="text" id="edit-user-name" class="rbac-input" required minlength="3" maxlength="32">
+        </div>
+        <div class="rbac-form-group">
+          <label for="edit-user-email">{{ _('Email address') }}</label>
+          <input type="email" id="edit-user-email" class="rbac-input" placeholder="{{ _('user@example.com') }}">
+        </div>
+        <div class="rbac-form-group">
+          <label for="edit-user-pass">{{ _('New password (leave empty to keep unchanged)') }}</label>
+          <input type="password" id="edit-user-pass" class="rbac-input" minlength="8" placeholder="{{ _('New password…') }}">
+        </div>
+        <div class="rbac-form-group">
+          <label for="edit-user-group">{{ _('User group') }}</label>
+          <select id="edit-user-group" class="rbac-select">
+            {% for g in groups %}
+            <option value="{{ g.id }}">{{ g.name }}</option>
+            {% endfor %}
+          </select>
+        </div>
+        <div class="rbac-form-group">
+          <label class="rbac-checkbox-label">
+            <input type="checkbox" id="edit-user-active">
+            <span>{{ _('Account active (access allowed)') }}</span>
+          </label>
+        </div>
+      </div>
+      <div class="rbac-modal-foot">
+        <button type="button" class="ui-btn ui-btn-secondary" data-close-modal="modal-edit-user">{{ _('Cancel') }}</button>
+        <button type="submit" class="ui-btn ui-btn-primary">{{ _('Save changes') }}</button>
+      </div>
+    </form>
+  </div>
+</dialog>
+
+<!-- MODAL: DELETE USER -->
+<dialog id="modal-delete-user" class="rbac-modal-backdrop" aria-labelledby="modal-delete-user-title">
+  <div class="rbac-modal">
+    <div class="rbac-modal-head">
+      <h2 id="modal-delete-user-title">{{ _('Delete user') }}</h2>
+      <button type="button" class="rbac-modal-close" data-close-modal="modal-delete-user" aria-label="{{ _('Close') }}">&times;</button>
+    </div>
+    <form id="form-delete-user" data-rbac-submit="handleDeleteUser">
+      <input type="hidden" id="delete-user-name">
+      <div class="rbac-modal-body">
+        <p style="margin: 0; color: var(--ui-text-primary);">
+          {% set delete_user_target %}<strong id="delete-user-display" style="color: var(--nebula-status-live);"></strong>{% endset %}{{ _('Do you really want to permanently delete the user %(name)s?', name=delete_user_target) }}
+        </p>
+        <p style="margin: 0; font-size: 12px; color: var(--ui-text-muted);">
+          {{ _('All saved settings of this account will be deleted completely.') }}
+        </p>
+      </div>
+      <div class="rbac-modal-foot">
+        <button type="button" class="ui-btn ui-btn-secondary" data-close-modal="modal-delete-user">{{ _('Cancel') }}</button>
+        <button type="submit" class="ui-btn ui-btn-danger">{{ _('Delete permanently') }}</button>
+      </div>
+    </form>
+  </div>
+</dialog>
+
+<!-- MODAL: ADD GROUP -->
+<dialog id="modal-add-group" class="rbac-modal-backdrop" aria-labelledby="modal-add-group-title">
+  <div class="rbac-modal">
+    <div class="rbac-modal-head">
+      <h2 id="modal-add-group-title">{{ _('Create new user group') }}</h2>
+      <button type="button" class="rbac-modal-close" data-close-modal="modal-add-group" aria-label="{{ _('Close') }}">&times;</button>
+    </div>
+    <form id="form-add-group" data-rbac-submit="handleAddGroup">
+      <div class="rbac-modal-body">
+        <div class="rbac-form-group">
+          <label for="add-group-name">{{ _('Group name') }} *</label>
+          <input type="text" id="add-group-name" class="rbac-input" required minlength="2" maxlength="50" placeholder="{{ _('e.g. VIP archive') }}">
+        </div>
+        <div class="rbac-form-group">
+          <label for="add-group-desc">{{ _('Description') }}</label>
+          <input type="text" id="add-group-desc" class="rbac-input" placeholder="{{ _('Purpose of this user group…') }}">
+        </div>
+
+        <!-- Stream & folder access -->
+        <div class="rbac-form-group">
+          <span class="rbac-group-label">{{ _('Stream & folder access') }}</span>
+          <div style="background: var(--ui-bg-canvas); padding: 14px 16px; border-radius: var(--ui-radius-md); border: 1px solid var(--ui-border-subtle); display: flex; flex-direction: column; gap: 10px;">
+            <label class="rbac-checkbox-label" style="font-weight: 600; color: #FFF;">
+              <input type="checkbox" id="add-group-access-all" checked data-channel-mode="add">
+              <span>{{ _('Automatically unlock future streams & folders') }}</span>
+            </label>
+            <div id="add-channel-hint" style="font-size: 12px; color: var(--ui-text-muted); margin-left: 26px;">
+              {{ _('Active: new streams are unlocked automatically. Below you can disable / block individual folders.') }}
+            </div>
+
+            <div id="add-group-channels-box" style="border-top: 1px solid var(--ui-border-subtle); padding-top: 10px; margin-top: 4px;">
+              <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px;">
+                <div id="add-channel-title" style="font-size: 12px; font-weight: 700; color: var(--nebula-accent-highlight); text-transform: uppercase;">
+                  {{ _('Disable / enable individual folders:') }}
+                </div>
+                <div style="display: flex; gap: 6px;">
+                  <button type="button" class="ui-btn ui-btn-secondary" style="font-size: 12px; padding: 2px 10px; min-height: 28px;" data-set-all="add" data-state="true">{{ _('All on') }}</button>
+                  <button type="button" class="ui-btn ui-btn-secondary" style="font-size: 12px; padding: 2px 10px; min-height: 28px;" data-set-all="add" data-state="false">{{ _('All off') }}</button>
+                </div>
+              </div>
+              <div style="display: grid; grid-template-columns: repeat(auto-fill, minmax(130px, 1fr)); gap: 8px; max-height: 180px; overflow-y: auto; padding: 8px; background: rgba(0,0,0,0.3); border-radius: var(--ui-radius-sm);">
+                {% for st in all_streamers %}
+                <label class="rbac-checkbox-label" style="font-size: 12px; cursor: pointer;">
+                  <input type="checkbox" class="add-channel-item" value="{{ st }}" checked>
+                  <span>{{ st }}</span>
+                </label>
+                {% endfor %}
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Functional permissions -->
+        <div class="rbac-form-group">
+          <span class="rbac-group-label">{{ _('Feature permissions') }}</span>
+          <div class="rbac-checkbox-list">
+            <label class="rbac-checkbox-label">
+              <input type="checkbox" id="add-perm-view-streams" checked>
+              <span>{{ _('View streams & live chat') }} (can_view_streams)</span>
+            </label>
+            <label class="rbac-checkbox-label">
+              <input type="checkbox" id="add-perm-download-archive">
+              <span>{{ _('Download archive & VODs') }} (can_download_archive)</span>
+            </label>
+            <label class="rbac-checkbox-label">
+              <input type="checkbox" id="add-perm-upload-videos">
+              <span>{{ _('Upload videos & media') }} (can_upload_videos)</span>
+            </label>
+            <label class="rbac-checkbox-label">
+              <input type="checkbox" id="add-perm-delete-videos">
+              <span>{{ _('Delete videos & recordings') }} (can_delete_videos)</span>
+            </label>
+            <label class="rbac-checkbox-label">
+              <input type="checkbox" id="add-perm-manage-users">
+              <span>{{ _('Manage users & groups') }} (can_manage_users)</span>
+            </label>
+          </div>
+        </div>
+      </div>
+      <div class="rbac-modal-foot">
+        <button type="button" class="ui-btn ui-btn-secondary" data-close-modal="modal-add-group">{{ _('Cancel') }}</button>
+        <button type="submit" class="ui-btn ui-btn-primary">{{ _('Create group') }}</button>
+      </div>
+    </form>
+  </div>
+</dialog>
+
+<!-- MODAL: EDIT GROUP -->
+<dialog id="modal-edit-group" class="rbac-modal-backdrop" aria-labelledby="modal-edit-group-title">
+  <div class="rbac-modal">
+    <div class="rbac-modal-head">
+      <h2 id="modal-edit-group-title">{{ _('Edit group & permissions') }}</h2>
+      <button type="button" class="rbac-modal-close" data-close-modal="modal-edit-group" aria-label="{{ _('Close') }}">&times;</button>
+    </div>
+    <form id="form-edit-group" data-rbac-submit="handleEditGroup">
+      <input type="hidden" id="edit-group-id">
+      <input type="hidden" id="edit-group-is-system">
+      <div class="rbac-modal-body">
+        <div class="rbac-form-group">
+          <label for="edit-group-name">{{ _('Group name') }}</label>
+          <input type="text" id="edit-group-name" class="rbac-input" required minlength="2" maxlength="50">
+        </div>
+        <div class="rbac-form-group">
+          <label for="edit-group-desc">{{ _('Description') }}</label>
+          <input type="text" id="edit-group-desc" class="rbac-input">
+        </div>
+
+        <!-- Stream & folder access -->
+        <div class="rbac-form-group">
+          <span class="rbac-group-label">{{ _('Stream & folder access') }}</span>
+          <div style="background: var(--ui-bg-canvas); padding: 14px 16px; border-radius: var(--ui-radius-md); border: 1px solid var(--ui-border-subtle); display: flex; flex-direction: column; gap: 10px;">
+            <label class="rbac-checkbox-label" style="font-weight: 600; color: #FFF;">
+              <input type="checkbox" id="edit-group-access-all" data-channel-mode="edit">
+              <span>{{ _('Automatically unlock future streams & folders') }}</span>
+            </label>
+            <div id="edit-channel-hint" style="font-size: 12px; color: var(--ui-text-muted); margin-left: 26px;">
+              {{ _('Active: new streams are unlocked automatically. Below you can disable / block individual folders.') }}
+            </div>
+
+            <div id="edit-group-channels-box" style="border-top: 1px solid var(--ui-border-subtle); padding-top: 10px; margin-top: 4px;">
+              <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px;">
+                <div id="edit-channel-title" style="font-size: 12px; font-weight: 700; color: var(--nebula-accent-highlight); text-transform: uppercase;">
+                  {{ _('Disable / enable individual folders:') }}
+                </div>
+                <div style="display: flex; gap: 6px;">
+                  <button type="button" class="ui-btn ui-btn-secondary" style="font-size: 12px; padding: 2px 10px; min-height: 28px;" data-set-all="edit" data-state="true">{{ _('All on') }}</button>
+                  <button type="button" class="ui-btn ui-btn-secondary" style="font-size: 12px; padding: 2px 10px; min-height: 28px;" data-set-all="edit" data-state="false">{{ _('All off') }}</button>
+                </div>
+              </div>
+              <div style="display: grid; grid-template-columns: repeat(auto-fill, minmax(130px, 1fr)); gap: 8px; max-height: 180px; overflow-y: auto; padding: 8px; background: rgba(0,0,0,0.3); border-radius: var(--ui-radius-sm);">
+                {% for st in all_streamers %}
+                <label class="rbac-checkbox-label" style="font-size: 12px; cursor: pointer;">
+                  <input type="checkbox" class="edit-channel-item" value="{{ st }}">
+                  <span>{{ st }}</span>
+                </label>
+                {% endfor %}
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Functional permissions -->
+        <div class="rbac-form-group">
+          <span class="rbac-group-label">{{ _('Feature permissions') }}</span>
+          <div class="rbac-checkbox-list">
+            <label class="rbac-checkbox-label">
+              <input type="checkbox" id="edit-perm-view-streams">
+              <span>{{ _('View streams & live chat') }} (can_view_streams)</span>
+            </label>
+            <label class="rbac-checkbox-label">
+              <input type="checkbox" id="edit-perm-download-archive">
+              <span>{{ _('Download archive & VODs') }} (can_download_archive)</span>
+            </label>
+            <label class="rbac-checkbox-label">
+              <input type="checkbox" id="edit-perm-upload-videos">
+              <span>{{ _('Upload videos & media') }} (can_upload_videos)</span>
+            </label>
+            <label class="rbac-checkbox-label">
+              <input type="checkbox" id="edit-perm-delete-videos">
+              <span>{{ _('Delete videos & recordings') }} (can_delete_videos)</span>
+            </label>
+            <label class="rbac-checkbox-label">
+              <input type="checkbox" id="edit-perm-manage-users">
+              <span>{{ _('Manage users & groups') }} (can_manage_users)</span>
+            </label>
+          </div>
+        </div>
+      </div>
+      <div class="rbac-modal-foot">
+        <button type="button" class="ui-btn ui-btn-secondary" data-close-modal="modal-edit-group">{{ _('Cancel') }}</button>
+        <button type="submit" class="ui-btn ui-btn-primary">{{ _('Save group') }}</button>
+      </div>
+    </form>
+  </div>
+</dialog>
+
+<!-- MODAL: DELETE GROUP -->
+<dialog id="modal-delete-group" class="rbac-modal-backdrop" aria-labelledby="modal-delete-group-title">
+  <div class="rbac-modal">
+    <div class="rbac-modal-head">
+      <h2 id="modal-delete-group-title">{{ _('Delete user group') }}</h2>
+      <button type="button" class="rbac-modal-close" data-close-modal="modal-delete-group" aria-label="{{ _('Close') }}">&times;</button>
+    </div>
+    <form id="form-delete-group" data-rbac-submit="handleDeleteGroup">
+      <input type="hidden" id="delete-group-id">
+      <div class="rbac-modal-body">
+        <p style="margin: 0; color: var(--ui-text-primary);">
+          {% set delete_group_target %}<strong id="delete-group-display" style="color: var(--nebula-status-live);"></strong>{% endset %}{{ _('Do you really want to delete the group %(name)s?', name=delete_group_target) }}
+        </p>
+        <div style="background: rgba(34, 168, 152, 0.12); border: 1px solid rgba(34, 168, 152, 0.3); border-radius: var(--ui-radius-md); padding: 12px; font-size: 12px; color: var(--nebula-text-secondary);">
+          <strong style="color: #FFF;">{{ _('Safety migration:') }}</strong> {{ _('Existing members of this group are automatically assigned to the default group <strong>Viewer</strong>.') }}
+        </div>
+      </div>
+      <div class="rbac-modal-foot">
+        <button type="button" class="ui-btn ui-btn-secondary" data-close-modal="modal-delete-group">{{ _('Cancel') }}</button>
+        <button type="submit" class="ui-btn ui-btn-danger">{{ _('Delete group') }}</button>
+      </div>
+    </form>
+  </div>
+</dialog>
+
+<div id="rbac-toast-container"></div>
+{% endblock %}{% block scripts %}
+<script nonce="{{ csp_nonce() }}">
+  const CSRF_TOKEN = {{ csrf_token()|tojson }};
+
+  function showToast(msg, type = 'success') {
+    const container = document.getElementById('rbac-toast-container');
+    const toast = document.createElement('div');
+    toast.className = `rbac-toast ${type}`;
+    toast.setAttribute('role', type === 'error' ? 'alert' : 'status');
+    const text = document.createElement('div');
+    text.style.flex = '1';
+    text.textContent = String(msg == null ? '' : msg);
+    const close = document.createElement('button');
+    close.type = 'button';
+    close.setAttribute('aria-label', {{ _('Close')|tojson }});
+    close.style.cssText = 'background:none;border:none;color:#FFF;cursor:pointer;padding:0 4px;min-width:24px;min-height:24px;';
+    close.textContent = '\u00d7';
+    close.addEventListener('click', () => toast.remove());
+    toast.appendChild(text);
+    toast.appendChild(close);
+    container.appendChild(toast);
+    setTimeout(() => { toast.remove(); }, 4000);
+  }
+
+  function switchRbacTab(tabId) {
+    document.querySelectorAll('.rbac-tab-btn').forEach(b => {
+      b.classList.remove('is-active');
+      b.setAttribute('aria-selected', 'false');
+      b.setAttribute('tabindex', '-1');
+    });
+    document.querySelectorAll('.rbac-tab-section').forEach(s => s.style.display = 'none');
+    
+    const activeTab = document.getElementById(`tab-btn-${tabId}`);
+    activeTab.classList.add('is-active');
+    activeTab.setAttribute('aria-selected', 'true');
+    activeTab.removeAttribute('tabindex');
+    document.getElementById(`section-${tabId}`).style.display = 'block';
+  }
+
+  function filterUsersTable() {
+    const q = (document.getElementById('users-search-input').value || '').toLowerCase();
+    const rows = document.querySelectorAll('#users-tbody tr');
+    rows.forEach(r => {
+      const u = (r.getAttribute('data-username') || '').toLowerCase();
+      const em = (r.getAttribute('data-email') || '').toLowerCase();
+      const grp = (r.getAttribute('data-group') || '').toLowerCase();
+      if (!q || u.includes(q) || em.includes(q) || grp.includes(q)) {
+        r.style.display = '';
+      } else {
+        r.style.display = 'none';
+      }
+    });
+  }
+
+  function updateChannelMode(prefix) {
+    const accessAll = document.getElementById(`${prefix}-group-access-all`).checked;
+    const hint = document.getElementById(`${prefix}-channel-hint`);
+    const title = document.getElementById(`${prefix}-channel-title`);
+    if (accessAll) {
+      if (hint) hint.textContent = {{ _('Active: new streams & folders are unlocked automatically. Below you can disable individual folders (uncheck them).')|tojson }};
+      if (title) title.textContent = {{ _('Disable / block individual folders:')|tojson }};
+    } else {
+      if (hint) hint.textContent = {{ _('Inactive: new streams stay blocked. Only folders checked below are unlocked.')|tojson }};
+      if (title) title.textContent = {{ _('Select folders to unlock:')|tojson }};
+    }
+  }
+
+  function setAllChannels(prefix, state) {
+    document.querySelectorAll(`.${prefix}-channel-item`).forEach(cb => {
+      cb.checked = Boolean(state);
+    });
+  }
+
+  const modalOpeners = new Map();
+
+  function openModal(id) {
+    const m = document.getElementById(id);
+    if (!m) return;
+    modalOpeners.set(id, document.activeElement);
+    m.classList.add('is-open');
+    if (typeof m.showModal === 'function' && !m.open) m.showModal();
+    const first = m.querySelector('.rbac-modal-body input:not([type="hidden"]):not([disabled]), .rbac-modal-body select, .rbac-modal-body textarea, .rbac-modal-foot button');
+    if (first) first.focus();
+  }
+
+  function closeModal(id) {
+    const m = document.getElementById(id);
+    if (!m) return;
+    if (m.open && typeof m.close === 'function') {
+      m.close();
+    } else {
+      m.classList.remove('is-open');
+    }
+  }
+
+  document.querySelectorAll('.rbac-modal-backdrop').forEach(b => {
+    b.addEventListener('close', () => {
+      b.classList.remove('is-open');
+      const opener = modalOpeners.get(b.id);
+      modalOpeners.delete(b.id);
+      if (opener && typeof opener.focus === 'function') opener.focus();
+    });
+    b.addEventListener('click', (e) => {
+      if (e.target === b) closeModal(b.id);
+    });
+  });
+
+  const rbacSubmitHandlers = {
+    handleAddUser: (e) => handleAddUser(e),
+    handleEditUser: (e) => handleEditUser(e),
+    handleDeleteUser: (e) => handleDeleteUser(e),
+    handleAddGroup: (e) => handleAddGroup(e),
+    handleEditGroup: (e) => handleEditGroup(e),
+    handleDeleteGroup: (e) => handleDeleteGroup(e),
+  };
+  document.querySelectorAll('form[data-rbac-submit]').forEach(f => {
+    const fn = rbacSubmitHandlers[f.getAttribute('data-rbac-submit')];
+    if (fn) f.addEventListener('submit', fn);
+  });
+
+  document.addEventListener('click', (e) => {
+    const t = e.target.closest('[data-open-modal], [data-close-modal], [data-rbac-tab], [data-edit-user], [data-delete-user], [data-edit-group], [data-delete-group], [data-set-all]');
+    if (!t) return;
+    if (t.hasAttribute('data-open-modal')) {
+      openModal(t.getAttribute('data-open-modal'));
+    } else if (t.hasAttribute('data-close-modal')) {
+      closeModal(t.getAttribute('data-close-modal'));
+    } else if (t.hasAttribute('data-rbac-tab')) {
+      switchRbacTab(t.getAttribute('data-rbac-tab'));
+    } else if (t.hasAttribute('data-edit-user')) {
+      openEditUserModal(t.getAttribute('data-edit-user'), t.getAttribute('data-email'),
+        parseInt(t.getAttribute('data-group-id'), 10), t.getAttribute('data-active') === '1' ? 1 : 0);
+    } else if (t.hasAttribute('data-delete-user')) {
+      openDeleteUserModal(t.getAttribute('data-delete-user'));
+    } else if (t.hasAttribute('data-edit-group')) {
+      let perms = {};
+      try { perms = JSON.parse(t.getAttribute('data-perms') || '{}'); } catch (err) { perms = {}; }
+      openEditGroupModal(parseInt(t.getAttribute('data-edit-group'), 10), t.getAttribute('data-name'),
+        t.getAttribute('data-desc'), t.getAttribute('data-system') === '1' ? 1 : 0, perms);
+    } else if (t.hasAttribute('data-delete-group')) {
+      openDeleteGroupModal(parseInt(t.getAttribute('data-delete-group'), 10), t.getAttribute('data-name'));
+    } else if (t.hasAttribute('data-set-all')) {
+      setAllChannels(t.getAttribute('data-set-all'), t.getAttribute('data-state') === 'true');
+    }
+  });
+  document.querySelectorAll('[data-channel-mode]').forEach(cb => {
+    cb.addEventListener('change', () => updateChannelMode(cb.getAttribute('data-channel-mode')));
+  });
+  const usersSearch = document.getElementById('users-search-input');
+  if (usersSearch) usersSearch.addEventListener('input', filterUsersTable);
+  const rbacTabList = document.querySelector('.rbac-nav-tabs');
+  if (rbacTabList) {
+    rbacTabList.addEventListener('keydown', (e) => {
+      if (e.key !== 'ArrowRight' && e.key !== 'ArrowLeft') return;
+      const tabs = Array.from(rbacTabList.querySelectorAll('[data-rbac-tab]'));
+      const idx = tabs.indexOf(document.activeElement);
+      if (idx === -1) return;
+      e.preventDefault();
+      const next = tabs[(idx + (e.key === 'ArrowRight' ? 1 : tabs.length - 1)) % tabs.length];
+      next.focus();
+      switchRbacTab(next.getAttribute('data-rbac-tab'));
+    });
+  }
+
+  function openEditUserModal(username, email, groupId, active) {
+    document.getElementById('edit-user-original').value = username;
+    document.getElementById('edit-user-name').value = username;
+    document.getElementById('edit-user-email').value = email || '';
+    document.getElementById('edit-user-pass').value = '';
+    document.getElementById('edit-user-group').value = groupId;
+    document.getElementById('edit-user-active').checked = Boolean(active);
+    openModal('modal-edit-user');
+  }
+
+  function openDeleteUserModal(username) {
+    document.getElementById('delete-user-name').value = username;
+    document.getElementById('delete-user-display').textContent = username;
+    openModal('modal-delete-user');
+  }
+
+  async function handleAddUser(e) {
+    e.preventDefault();
+    const payload = {
+      username: document.getElementById('add-user-name').value.trim(),
+      email: document.getElementById('add-user-email').value.trim(),
+      password: document.getElementById('add-user-pass').value.trim(),
+      group_id: parseInt(document.getElementById('add-user-group').value, 10),
+      active: document.getElementById('add-user-active').checked
+    };
+
+    try {
+      const res = await fetch('/api/admin/users', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'X-CSRFToken': CSRF_TOKEN },
+        body: JSON.stringify(payload)
+      });
+      const data = await res.json();
+      if (!res.ok || !data.ok) throw new Error(data.error || {{ _('Error creating user')|tojson }});
+      showToast(data.msg || {{ _('User created')|tojson }});
+      closeModal('modal-add-user');
+      setTimeout(() => location.reload(), 600);
+    } catch (err) {
+      showToast(err.message, 'error');
+    }
+  }
+
+  async function handleEditUser(e) {
+    e.preventDefault();
+    const orig = document.getElementById('edit-user-original').value;
+    const payload = {
+      new_name: document.getElementById('edit-user-name').value.trim(),
+      email: document.getElementById('edit-user-email').value.trim(),
+      password: document.getElementById('edit-user-pass').value.trim(),
+      group_id: parseInt(document.getElementById('edit-user-group').value, 10),
+      active: document.getElementById('edit-user-active').checked
+    };
+
+    try {
+      const res = await fetch(`/api/admin/users/${encodeURIComponent(orig)}`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json', 'X-CSRFToken': CSRF_TOKEN },
+        body: JSON.stringify(payload)
+      });
+      const data = await res.json();
+      if (!res.ok || !data.ok) throw new Error(data.error || {{ _('Error updating user')|tojson }});
+      showToast(data.msg || {{ _('User updated')|tojson }});
+      closeModal('modal-edit-user');
+      setTimeout(() => location.reload(), 600);
+    } catch (err) {
+      showToast(err.message, 'error');
+    }
+  }
+
+  async function handleDeleteUser(e) {
+    e.preventDefault();
+    const username = document.getElementById('delete-user-name').value;
+    try {
+      const res = await fetch(`/api/admin/users/${encodeURIComponent(username)}`, {
+        method: 'DELETE',
+        headers: { 'Content-Type': 'application/json', 'X-CSRFToken': CSRF_TOKEN }
+      });
+      const data = await res.json();
+      if (!res.ok || !data.ok) throw new Error(data.error || {{ _('Error deleting user')|tojson }});
+      showToast(data.msg || {{ _('User deleted')|tojson }});
+      closeModal('modal-delete-user');
+      setTimeout(() => location.reload(), 600);
+    } catch (err) {
+      showToast(err.message, 'error');
+    }
+  }
+
+  function openEditGroupModal(id, name, desc, isSystem, perms) {
+    document.getElementById('edit-group-id').value = id;
+    document.getElementById('edit-group-is-system').value = isSystem ? "1" : "0";
+    const nameInput = document.getElementById('edit-group-name');
+    nameInput.value = name;
+    nameInput.readOnly = Boolean(isSystem);
+    document.getElementById('edit-group-desc').value = desc || '';
+    
+    // Stream & folder access
+    const accessAll = Boolean(!perms || perms.access_all_channels !== false);
+    document.getElementById('edit-group-access-all').checked = accessAll;
+    updateChannelMode('edit');
+
+    const disabledList = (perms && perms.disabled_channels) ? perms.disabled_channels : [];
+    const disabledSet = new Set(disabledList.map(s => String(s).toLowerCase()));
+
+    const allowedList = (perms && perms.allowed_channels) ? perms.allowed_channels : [];
+    const allowedSet = new Set(allowedList.map(s => String(s).toLowerCase()));
+
+    document.querySelectorAll('.edit-channel-item').forEach(cb => {
+      const val = cb.value.toLowerCase();
+      if (accessAll) {
+        cb.checked = !disabledSet.has(val);
+      } else {
+        cb.checked = allowedSet.has(val);
+      }
+    });
+
+    // Functional permissions
+    document.getElementById('edit-perm-view-streams').checked = Boolean(perms && perms.can_view_streams);
+    document.getElementById('edit-perm-download-archive').checked = Boolean(perms && perms.can_download_archive);
+    document.getElementById('edit-perm-upload-videos').checked = Boolean(perms && perms.can_upload_videos);
+    document.getElementById('edit-perm-delete-videos').checked = Boolean(perms && perms.can_delete_videos);
+    
+    const manageUsersCheckbox = document.getElementById('edit-perm-manage-users');
+    manageUsersCheckbox.checked = Boolean(perms && perms.can_manage_users);
+    if (isSystem && name === 'Administrator') {
+      manageUsersCheckbox.disabled = true;
+    } else {
+      manageUsersCheckbox.disabled = false;
+    }
+
+    openModal('modal-edit-group');
+  }
+
+  function openDeleteGroupModal(id, name) {
+    document.getElementById('delete-group-id').value = id;
+    document.getElementById('delete-group-display').textContent = name;
+    openModal('modal-delete-group');
+  }
+
+  async function handleAddGroup(e) {
+    e.preventDefault();
+    const accessAll = document.getElementById('add-group-access-all').checked;
+    const disabledChannels = [];
+    const allowedChannels = [];
+
+    document.querySelectorAll('.add-channel-item').forEach(cb => {
+      if (accessAll) {
+        if (!cb.checked) {
+          disabledChannels.push(cb.value);
+        }
+      } else {
+        if (cb.checked) {
+          allowedChannels.push(cb.value);
+        }
+      }
+    });
+
+    const payload = {
+      name: document.getElementById('add-group-name').value.trim(),
+      description: document.getElementById('add-group-desc').value.trim(),
+      permissions: {
+        can_view_streams: document.getElementById('add-perm-view-streams').checked,
+        can_download_archive: document.getElementById('add-perm-download-archive').checked,
+        can_upload_videos: document.getElementById('add-perm-upload-videos').checked,
+        can_delete_videos: document.getElementById('add-perm-delete-videos').checked,
+        can_manage_users: document.getElementById('add-perm-manage-users').checked,
+        access_all_channels: accessAll,
+        allowed_channels: allowedChannels,
+        disabled_channels: disabledChannels
+      }
+    };
+
+    try {
+      const res = await fetch('/api/admin/groups', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'X-CSRFToken': CSRF_TOKEN },
+        body: JSON.stringify(payload)
+      });
+      const data = await res.json();
+      if (!res.ok || !data.ok) throw new Error(data.error || {{ _('Error creating group')|tojson }});
+      showToast(data.msg || {{ _('Group created')|tojson }});
+      closeModal('modal-add-group');
+      setTimeout(() => location.reload(), 600);
+    } catch (err) {
+      showToast(err.message, 'error');
+    }
+  }
+
+  async function handleEditGroup(e) {
+    e.preventDefault();
+    const gid = document.getElementById('edit-group-id').value;
+    const isSystem = document.getElementById('edit-group-is-system').value === "1";
+    const name = document.getElementById('edit-group-name').value.trim();
+    const manageUsersChecked = (isSystem && name === 'Administrator') ? true : document.getElementById('edit-perm-manage-users').checked;
+
+    const accessAll = document.getElementById('edit-group-access-all').checked;
+    const disabledChannels = [];
+    const allowedChannels = [];
+
+    document.querySelectorAll('.edit-channel-item').forEach(cb => {
+      if (accessAll) {
+        if (!cb.checked) {
+          disabledChannels.push(cb.value);
+        }
+      } else {
+        if (cb.checked) {
+          allowedChannels.push(cb.value);
+        }
+      }
+    });
+
+    const payload = {
+      name: name,
+      description: document.getElementById('edit-group-desc').value.trim(),
+      permissions: {
+        can_view_streams: document.getElementById('edit-perm-view-streams').checked,
+        can_download_archive: document.getElementById('edit-perm-download-archive').checked,
+        can_upload_videos: document.getElementById('edit-perm-upload-videos').checked,
+        can_delete_videos: document.getElementById('edit-perm-delete-videos').checked,
+        can_manage_users: manageUsersChecked,
+        access_all_channels: accessAll,
+        allowed_channels: allowedChannels,
+        disabled_channels: disabledChannels
+      }
+    };
+
+    try {
+      const res = await fetch(`/api/admin/groups/${gid}`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json', 'X-CSRFToken': CSRF_TOKEN },
+        body: JSON.stringify(payload)
+      });
+      const data = await res.json();
+      if (!res.ok || !data.ok) throw new Error(data.error || {{ _('Error saving group')|tojson }});
+      showToast(data.msg || {{ _('Group saved')|tojson }});
+      closeModal('modal-edit-group');
+      setTimeout(() => location.reload(), 600);
+    } catch (err) {
+      showToast(err.message, 'error');
+    }
+  }
+
+  async function handleDeleteGroup(e) {
+    e.preventDefault();
+    const gid = document.getElementById('delete-group-id').value;
+    try {
+      const res = await fetch(`/api/admin/groups/${gid}`, {
+        method: 'DELETE',
+        headers: { 'Content-Type': 'application/json', 'X-CSRFToken': CSRF_TOKEN }
+      });
+      const data = await res.json();
+      if (!res.ok || !data.ok) throw new Error(data.error || {{ _('Error deleting group')|tojson }});
+      showToast(data.msg || {{ _('Group deleted')|tojson }});
+      closeModal('modal-delete-group');
+      setTimeout(() => location.reload(), 600);
+    } catch (err) {
+      showToast(err.message, 'error');
+    }
+  }
+</script>
+{% endblock %}

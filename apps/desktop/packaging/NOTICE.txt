@@ -1,0 +1,26 @@
+StreamVault for Windows
+
+The source code of this app is published under the MIT License:
+https://github.com/Blackwellcode/streamvault
+
+This package also contains software by other authors. Because vlcj is part of
+it, the package as a whole is distributed under the GNU General Public License,
+version 3. The full text is in the file COPYING-GPLv3.txt next to this notice
+and at https://www.gnu.org/licenses/gpl-3.0.html
+
+- vlcj 4 by Caprica Software Limited, GNU GPL version 3
+  https://github.com/caprica/vlcj
+- VLC media player / libVLC by VideoLAN and the VLC authors, GNU GPL version 2
+  or later (libVLC itself: GNU LGPL version 2.1 or later)
+  https://www.videolan.org/vlc/ - source: https://download.videolan.org/pub/videolan/vlc/
+- Java runtime: OpenJDK, GNU GPL version 2 with Classpath Exception
+  https://openjdk.org/
+- Kotlin, Compose Multiplatform, OkHttp and Coil, Apache License 2.0
+- JNA, Apache License 2.0 or GNU LGPL 2.1 or later
+- JSON-java, public domain
+
+The complete source code of the app, including the build scripts for this
+package, is in the repository above under the tag of this version.
+
+The software comes without any warranty, to the extent permitted by law.
+StreamVault is not affiliated with Twitch, YouTube or VideoLAN.

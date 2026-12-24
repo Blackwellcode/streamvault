@@ -1,0 +1,121 @@
+<!doctype html>
+<html lang="{{ html_lang }}">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+    <title>LIVE {{ display_name }} · StreamVault</title>
+    {% include 'components/styles.html' %}
+  </head>
+  <body class="page-twitch-watch page-vod {{ theme_class }} ui-platform" data-channel="{{ channel }}">
+
+      {% include 'components/sidebar.html' %}
+
+    <div class="main">
+      <div class="content">
+        <div class="main-col">
+          <div class="player-wrapper twitch-embed-wrapper">
+            {% if use_hls_proxy %}
+            <div id="proxyWait" class="twitch-proxy-wait is-visible" aria-live="polite">
+              <div class="twitch-proxy-wait-card">
+                <strong>{{ _('Live via server') }}</strong>
+                <p id="proxyWaitText">{% if live_oauth_enabled %}{{ _('Server is loading the stream (Turbo, without viewer list)…') }}{% else %}{{ _('Server is loading the stream (without Twitch account)…') }}{% endif %}</p>
+                <p id="proxyStatus" class="twitch-proxy-status">{{ _('Connecting…') }}</p>
+              </div>
+            </div>
+            <video
+              id="proxyPlayer"
+              class="twitch-proxy-video"
+              controls
+              controlsList="noremoteplayback"
+              disableRemotePlayback
+              autoplay
+              muted
+              playsinline
+              webkit-playsinline
+              data-media-title="LIVE {{ display_name }}"
+              data-media-artist="{{ display_name }}"
+              data-media-live="true"
+            ></video>
+            {% elif player_url %}
+            <iframe
+              src="{{ player_url }}"
+              title="{{ _('Live: %(name)s (without Twitch login)', name=display_name) }}"
+              allow="autoplay; encrypted-media; picture-in-picture; fullscreen"
+              allowfullscreen
+              credentialless
+              referrerpolicy="strict-origin-when-cross-origin"
+            ></iframe>
+            {% endif %}
+          </div>
+
+          <section class="vod-details" aria-labelledby="watchTitle">
+            <div class="vod-details-main">
+              <div class="vod-kicker">
+                <span class="twitch-live-pill" id="livePill" {% if not is_live %}hidden{% endif %}>{{ _('Live') }}</span>
+                {% if monitored and not is_mobile %}<span class="twitch-monitored-pill">{{ _('Monitored') }}</span>{% endif %}
+                <span class="platform-badge platform-twitch">TW</span>
+              </div>
+              <h1 id="watchTitle" class="vod-display-title">{{ title or display_name }}</h1>
+              <a class="vod-channel-link" id="watchDisplayName" href="{{ url_for('streamer_view', streamer=archive_name or channel) }}">{{ display_name }}</a>
+            </div>
+            <div class="vod-details-side">
+              <dl class="vod-facts">
+                <div><dt>{{ _('Game') }}</dt><dd id="watchGame">{{ game_name or '—' }}</dd></div>
+                <div><dt>{{ _('Viewers') }}</dt><dd id="watchViewers">{% if is_live %}{{ viewer_count }}{% else %}—{% endif %}</dd></div>
+              </dl>
+              <div class="vod-file-actions" aria-label="{{ _('Actions') }}">
+                <button
+                  type="button"
+                  id="btnInstantClip"
+                  class="vod-inline-tool"
+                  data-clip-source="live"
+                  data-instant-url="{{ url_for('clip_instant', streamer=proxy_key or channel) }}"
+                >{{ _('Clip') }}</button>
+                <a
+                  href="{{ url_for('editor_live_view', streamer=proxy_key or channel) }}"
+                  id="btnOpenEditor"
+                  class="vod-inline-tool"
+                  data-clip-source="live"
+                  data-clip-action="{{ url_for('clip_live', streamer=proxy_key or channel) }}"
+                  data-clip-streamer="{{ archive_name or proxy_key or channel }}"
+                  data-media-url="{{ hls_playlist_url }}"
+                >{{ _('Trim') }}</a>
+                {% if archive_name %}
+                <a class="vod-inline-tool" href="{{ url_for('streamer_view', streamer=archive_name) }}">{{ _('Archive') }}</a>
+                {% endif %}
+                <a class="vod-inline-tool" href="https://twitch.tv/{{ channel }}" target="_blank" rel="noopener">Twitch</a>
+              </div>
+            </div>
+            {% if switcher and switcher|length > 1 %}
+            <nav class="twitch-switcher" aria-label="{{ _('Live channels') }}">
+              <div class="twitch-switcher-list" id="switcherList">
+                {% for s in switcher %}
+                <a class="twitch-switcher-item {% if s.login == channel %}active{% endif %}" href="{{ url_for('twitch_watch', channel=s.login) }}">
+                  <span class="twitch-live-dot" aria-hidden="true"></span>
+                  <span class="twitch-switcher-name">{{ s.display_name or s.login }}</span>
+                </a>
+                {% endfor %}
+              </div>
+            </nav>
+            {% endif %}
+          </section>
+
+          <div class="twitch-offline-banner" id="offlineBanner" {% if is_live %}hidden{% endif %}>
+            {{ _('This channel is not live right now.') }}
+          </div>
+        </div>
+
+        <aside class="chat-panel">
+          <div class="chat-header">
+            <span>{{ _('Twitch live chat') }}</span>
+            <button id="chatAutoToggle" class="chat-toggle" type="button">{{ _('Auto') }}</button>
+          </div>
+          <div id="chatEmpty" class="twitch-chat-empty">{{ _('Loading chat…') }}</div>
+          <div id="chatList" class="chat-list"></div>
+        </aside>
+      </div>
+    </div>
+{% include 'components/js_i18n.html' %}
+<script src="{{ url_for('static', filename='hls_support.js', v=ASSET_VERSION) }}"></script>
+<script src="{{ url_for('static', filename='media_session.js', v=ASSET_VERSION) }}"></script>
+

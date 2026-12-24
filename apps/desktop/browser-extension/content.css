@@ -1,0 +1,41 @@
+/* StreamVault: Style for the overlaid live button. */
+
+.streamvault-live-button {
+  position: fixed;
+  /* Top, to the left of the chat column (~340 px): covers neither the chat input nor the player bar. */
+  top: 60px;
+  right: 360px;
+  z-index: 2147483647;
+  padding: 12px 20px;
+  border: 1px solid rgba(180, 140, 255, 0.45);
+  border-radius: 999px;
+  background-color: #2b1b4a;
+  color: #ffffff;
+  font-family: "Inter", "Segoe UI", "Helvetica Neue", Arial, sans-serif;
+  font-size: 15px;
+  font-weight: 600;
+  line-height: 1.2;
+  letter-spacing: 0.2px;
+  cursor: pointer;
+  display: inline-block;
+  text-decoration: none;
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.45);
+  transition: background-color 120ms ease, transform 120ms ease, box-shadow 120ms ease;
+}
+
+.streamvault-live-button:hover {
+  background-color: #3d2870;
+  box-shadow: 0 8px 22px rgba(0, 0, 0, 0.55);
+  transform: translateY(-1px);
+}
+
+.streamvault-live-button:active {
+  background-color: #221540;
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.5);
+  transform: translateY(0);
+}
+
+.streamvault-live-button:focus-visible {
+  outline: 2px solid #b48cff;
+  outline-offset: 2px;
+}

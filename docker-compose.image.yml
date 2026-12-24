@@ -1,0 +1,58 @@
+# Run StreamVault from the published image, without a clone of the repository:
+#   docker compose -f docker-compose.image.yml up -d
+#   docker exec streamvault cat /app/config/password
+# Sign in at http://localhost:8090 as "vaultadmin". To choose the credentials
+# yourself, set VOD_USER, VOD_PASS and VOD_SECRET_KEY in a .env file next to
+# this file before the first start; later the stored account wins.
+# Needs Docker Compose 2.24 or newer.
+services:
+  streamvault:
+    image: ghcr.io/blackwellcode/streamvault:${STREAMVAULT_VERSION:-latest}
+    container_name: streamvault
+    restart: unless-stopped
+    # FFmpeg needs up to 60 s to finalize running recordings.
+    stop_grace_period: 75s
+    ports:
+      # Behind a reverse proxy on this host use "127.0.0.1:8090:80".
+      - "8090:80"
+    volumes:
+      - ./data:/app/data
+      - config:/app/config
+    tmpfs:
+      # Live segments stay in memory.
+      - /app/.hls_live:size=512m,mode=0755
+    # Every other setting from .env.example can go into the same .env file.
+    env_file:
+      - path: .env
+        required: false
+    environment:
+      # Fixed inside the image; values from .env must not replace them.
+      - VOD_HOST=127.0.0.1
+      - VOD_PORT=8080
+      - VOD_BASE_DIR=/app/data
+      - RECORDINGS_BASE_DIR=/app/data
+      - STREAMVAULT_LOG_DIR=/app/data/.meta/logs
+      - VOD_USE_X_ACCEL=true
+      - LIVE_HLS_DIR=/app/.hls_live
+      - LIVEBOT_HOST=127.0.0.1
+      - VOD_USER=${VOD_USER:-vaultadmin}
+      # Empty: generated on the first start and kept in the config volume.
+      - VOD_PASS=${VOD_PASS:-}
+      - VOD_SECRET_KEY=${VOD_SECRET_KEY:-}
+      # Must own ./data on the host (id -u).
+      - APP_UID=${APP_UID:-1000}
+      # Only to reset a lost password, see INSTALL.md.
+      - VOD_ALLOW_ENV_LOGIN=${VOD_ALLOW_ENV_LOGIN:-false}
+      # Address or network of a reverse proxy in front, e.g. 172.18.0.0/16.
+      # Whoever is listed can claim any client address: bind the port above to
+      # 127.0.0.1 first, see "HTTPS with Docker" in INSTALL.md.
+      - TRUSTED_PROXY=${TRUSTED_PROXY:-}
+      - STORAGE_ENCRYPTION_KEY=${STORAGE_ENCRYPTION_KEY:-}
+      # true once HTTPS is in place.
+      - VOD_SECURE_COOKIES=${VOD_SECURE_COOKIES:-false}
+      - VOD_PUBLIC_BASE=${VOD_PUBLIC_BASE:-}
+      - LIVE_TWITCH_EMBED=${LIVE_TWITCH_EMBED:-false}
+      - LIVEBOT_ENABLED=${LIVEBOT_ENABLED:-true}
+
+volumes:
+  config:

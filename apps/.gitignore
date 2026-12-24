@@ -1,0 +1,19 @@
+# Build output and machine-local settings of the native apps
+.gradle/
+.kotlin/
+build/
+local.properties
+captures/
+.idea/
+*.iml
+*.apk
+*.aab
+*.msi
+*.jks
+*.keystore
+desktop/resources/
+
+# The repository root ignores data/ and files/ (recordings); here they are source packages.
+!data/
+!data/**
+!files/

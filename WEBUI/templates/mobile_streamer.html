@@ -1,0 +1,211 @@
+<!doctype html>
+<html lang="{{ html_lang }}">
+<head>
+  <meta charset="utf-8">
+  <title>{{ display_name or streamer }} · StreamVault Mobile</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  {% include 'components/styles.html' %}
+</head>
+<body class="mobile-body {{ theme_class }} ui-platform" style="background:var(--nebula-bg-root); color:var(--nebula-text-main); padding-bottom:80px; overflow-x:hidden;">
+
+<!-- Mobile Header -->
+<div class="mobile-header" style="background: rgba(14, 17, 18, 0.95); border-bottom: 1px solid var(--nebula-border); padding: 14px 16px; display: flex; align-items: center; justify-content: space-between; position: sticky; top: 0; z-index: 100; backdrop-filter: blur(12px);">
+  <div style="display: flex; align-items: center; gap: 12px;">
+    <a href="{{ url_for('index') }}" class="mobile-back" aria-label="{{ _('Back to overview') }}" style="color: var(--nebula-text-secondary); display: flex; align-items: center; justify-content: center; min-width: 44px; min-height: 44px; margin: -11px;">
+      <svg aria-hidden="true" focusable="false" xmlns="http://www.w3.org/2000/svg" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><line x1="19" y1="12" x2="5" y2="12"/><polyline points="12 19 5 12 12 5"/></svg>
+    </a>
+    <h1 style="font-size: 17px; font-weight: 700; color: #FFF; margin: 0;">{{ display_name or streamer }}</h1>
+  </div>
+  {% if twitch_live %}
+  <span class="nebula-live-badge"><span class="nebula-live-dot"></span> {{ _('Live') }}</span>
+  {% elif online %}
+  <span style="font-size:12px; font-weight:700; padding:3px 8px; border-radius:4px; background:rgba(72,214,162,0.15); color:var(--nebula-status-success);">{{ _('Online') }}</span>
+  {% else %}
+  <span style="font-size:12px; font-weight:600; padding:3px 8px; border-radius:4px; background:var(--nebula-bg-card); color:var(--nebula-text-muted);">{{ _('Offline') }}</span>
+  {% endif %}
+</div>
+
+<main style="padding: 16px 16px 32px;">
+  {% include 'components/messages.html' %}
+  <!-- Action Buttons Row (Flex Wrap, No Cut-Off) -->
+  <div class="btn-row" style="display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 16px;">
+    {% if mobile_live_enabled and twitch_login and (twitch_live or online) %}
+    <a href="{{ url_for('twitch_watch', channel=twitch_login) }}" class="ui-btn ui-btn-primary" style="padding: 8px 14px; font-size: 13px; font-weight: 700;">
+      {{ _('Watch live') }}
+    </a>
+    {% endif %}
+    {% if twitch_login %}
+    <a href="https://twitch.tv/{{ twitch_login }}" target="_blank" rel="noopener noreferrer" class="ui-btn ui-btn-secondary" style="padding: 8px 14px; font-size: 13px;">
+      Twitch
+    </a>
+    {% endif %}
+    {% if online and session.user_role == 'admin' %}
+      {% if live %}
+      <form method="post" action="{{ url_for('live_control_stop', streamer=streamer) }}" style="margin:0;">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <button class="ui-btn nebula-btn-danger" style="padding: 8px 12px; font-size: 13px;">{{ _('Stop recording') }}</button>
+      </form>
+      {% else %}
+      <form method="post" action="{{ url_for('live_control_start', streamer=streamer) }}" style="margin:0;">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <button class="ui-btn ui-btn-secondary" style="padding: 8px 12px; font-size: 13px;">{{ _('Start HLS') }}</button>
+      </form>
+      {% endif %}
+    {% endif %}
+    {% if session.user_role == 'admin' %}
+    <form method="post" action="{{ url_for('streamer_download_all', streamer=streamer) }}" style="margin:0;" data-confirm="{{ _('Download all VODs of this streamer as one archive? This can take a while for large channels.') }}" data-confirm-ok="{{ _('Download all') }}">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <button class="ui-btn ui-btn-secondary" style="padding: 8px 12px; font-size: 13px;">{{ _('Download all') }}</button>
+    </form>
+    {% endif %}
+  </div>
+
+  <!-- Search & Filter Row -->
+  <form method="get" role="search" style="display: flex; gap: 8px; margin-bottom: 16px;">
+    <input type="hidden" name="type" value="{{ current_type }}">
+    <input name="q" type="search" aria-label="{{ _('Search') }}" placeholder="{{ _('Search…') }}" value="{{ q or '' }}" style="flex: 1; padding: 8px 12px; background: var(--nebula-bg-surface); border: 1px solid var(--nebula-border); border-radius: 8px; color: #FFF; font-size: 13px;">
+    <select name="sort" data-autosubmit aria-label="{{ _('Sort') }}" style="padding: 8px 10px; background: var(--nebula-bg-surface); border: 1px solid var(--nebula-border); border-radius: 8px; color: #FFF; font-size: 13px;">
+      <option value="newest" {% if sort == 'newest' %}selected{% endif %}>{{ _('Newest') }}</option>
+      <option value="oldest" {% if sort == 'oldest' %}selected{% endif %}>{{ _('Oldest') }}</option>
+      <option value="size_desc" {% if sort == 'size_desc' %}selected{% endif %}>{{ _('Largest') }}</option>
+    </select>
+  </form>
+
+  <!-- Tabs -->
+  <div style="display: inline-flex; background: var(--nebula-bg-surface); padding: 4px; border-radius: 8px; border: 1px solid var(--nebula-border); gap: 4px; margin-bottom: 16px;">
+    <a href="?type=vod&q={{ q or '' }}&sort={{ sort }}" class="ui-btn {% if current_type == 'vod' %}ui-btn-primary{% else %}ui-btn-secondary{% endif %}" style="padding: 6px 14px; font-size: 12px; border: none;">
+      {{ _('Recordings (%(count)s)', count=cnt_vod) }}
+    </a>
+    <a href="?type=clip&q={{ q or '' }}&sort={{ sort }}" class="ui-btn {% if current_type == 'clip' %}ui-btn-primary{% else %}ui-btn-secondary{% endif %}" style="padding: 6px 14px; font-size: 12px; border: none;">
+      Clips ({{ cnt_clip }})
+    </a>
+  </div>
+
+  {% if total_pages and total_pages > 1 %}
+  <nav class="ui-pagination ui-pagination-top" aria-label="{{ _('Pagination (top)') }}" style="margin-bottom: 14px;">
+    <div class="ui-pagination-info">
+      {{ _('Page %(page)s / %(total)s', page='<strong>%s</strong>'|format(page)|safe, total='<strong>%s</strong>'|format(total_pages)|safe) }} {% if total_count is defined %}({{ total_count }}){% endif %}
+    </div>
+    <div class="ui-pagination-controls">
+      {% if page > 1 %}
+      <a href="{{ url_for('streamer_view', streamer=streamer, type=current_type, page=page-1, q=q or None, sort=sort if sort != 'newest' else None) }}" class="ui-page-btn">&lsaquo; {{ _('Previous') }}</a>
+      {% endif %}
+      {% if page < total_pages %}
+      <a href="{{ url_for('streamer_view', streamer=streamer, type=current_type, page=page+1, q=q or None, sort=sort if sort != 'newest' else None) }}" class="ui-page-btn">{{ _('Next') }} &rsaquo;</a>
+      {% endif %}
+    </div>
+  </nav>
+  {% endif %}
+
+  <!-- Video List -->
+  <div style="display: flex; flex-direction: column; gap: 16px;">
+    {% for f in files %}
+    <div style="background: var(--nebula-bg-surface); border: 1px solid var(--nebula-border); border-radius: 12px; overflow: hidden; box-shadow: 0 4px 16px rgba(0,0,0,0.4);">
+      <a href="{{ url_for('vod_view' if f.route == 'vod' else 'clip_view', streamer=streamer, filename=f.name) }}" style="display: block; position: relative; aspect-ratio: 16 / 9; background: var(--nebula-bg-deep); overflow: hidden;">
+        <img src="{{ f.thumb_url }}" alt="" loading="lazy" decoding="async" style="width: 100%; height: 100%; object-fit: cover;" data-fallback-src="{{ url_for('static', filename='img/thumb_fallback.jpg') }}">
+        {% if f.duration_str %}
+        <span style="position: absolute; bottom: 8px; right: 8px; background: rgba(0,0,0,0.85); color: #FFF; font-size: 12px; padding: 2px 6px; border-radius: 4px; font-family: var(--ui-font-mono);">{{ f.duration_str }}</span>
+        {% endif %}
+      </a>
+      <div style="padding: 12px 14px;">
+        <a href="{{ url_for('vod_view' if f.route == 'vod' else 'clip_view', streamer=streamer, filename=f.name) }}" style="text-decoration: none; color: #FFF; font-size: 14px; font-weight: 600; line-height: 1.35; display: block; margin-bottom: 6px;">
+          {{ f.display_title or f.name }}
+        </a>
+        <div style="font-size: 12px; color: var(--nebula-text-secondary); display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin-bottom: 10px;">
+          <span>{{ f.date_str }}</span>
+          {% if f.size_str %}
+          <span>•</span>
+          <span>{{ f.size_str }}</span>
+          {% endif %}
+          {% if f.category %}
+          <span>•</span>
+          <span style="color: var(--nebula-accent-highlight);">{{ _('Game: %(name)s', name=f.category) }}</span>
+          {% endif %}
+          {% if f.viewer_count_str %}
+          <span>•</span>
+          <span>{{ f.viewer_count_str }} {{ _('viewers') }}</span>
+          {% endif %}
+        </div>
+        <div style="display: flex; gap: 8px; align-items: center;">
+          {% if downloads_enabled %}
+          <a href="{{ url_for('download' if f.route == 'vod' else 'clip_download', streamer=streamer, filename=f.name) }}" class="ui-btn ui-btn-secondary" style="padding: 6px 12px; font-size: 12px;">{{ _('Download') }}</a>
+          {% endif %}
+          {% if session.user_role == 'admin' %}
+          <form method="post" action="{{ url_for('vod_delete' if f.route == 'vod' else 'clip_delete', streamer=streamer, filename=f.name) }}" style="margin:0;" data-confirm="{{ _('Delete %(name)s? The file is removed from the archive and cannot be restored.', name=f.name) }}" data-confirm-ok="{{ _('Delete') }}" data-confirm-danger>
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+            <button type="submit" class="ui-btn nebula-btn-danger" style="padding: 6px 12px; font-size: 12px;">{{ _('Delete') }}</button>
+          </form>
+          {% endif %}
+        </div>
+      </div>
+    </div>
+    {% else %}
+    <div style="padding: 32px; text-align: center; color: var(--nebula-text-muted); background: var(--nebula-bg-surface); border-radius: 12px; border: 1px dashed var(--nebula-border);">{{ _('No videos found.') }}</div>
+    {% endfor %}
+  </div>
+
+  {% if total_pages and total_pages > 1 %}
+  <nav class="pagination ui-pagination ui-pagination-bottom" aria-label="{{ _('Pagination') }}" style="margin-top: 20px;">
+    <div class="ui-pagination-info">
+      {{ _('Page %(page)s of %(total)s', page='<strong>%s</strong>'|format(page)|safe, total='<strong>%s</strong>'|format(total_pages)|safe) }} {% if total_count is defined %}&bull; {{ ngettext('%(num)d entry', '%(num)d entries', total_count) }}{% endif %}
+    </div>
+    <div class="pagination-pages ui-pagination-controls">
+      {% if page > 1 %}
+      <a href="{{ url_for('streamer_view', streamer=streamer, type=current_type, page=page-1, q=q or None, sort=sort if sort != 'newest' else None) }}" class="pagination-page ui-page-btn">&lsaquo; {{ _('Previous') }}</a>
+      {% endif %}
+      {% for p in page_numbers %}
+      <a href="{{ url_for('streamer_view', streamer=streamer, type=current_type, page=p, q=q or None, sort=sort if sort != 'newest' else None) }}" class="pagination-page ui-page-btn {% if p == page %}is-current is-active{% endif %}">{{ p }}</a>
+      {% endfor %}
+      {% if page < total_pages %}
+      <a href="{{ url_for('streamer_view', streamer=streamer, type=current_type, page=page+1, q=q or None, sort=sort if sort != 'newest' else None) }}" class="pagination-page ui-page-btn">{{ _('Next') }} &rsaquo;</a>
+      {% endif %}
+    </div>
+  </nav>
+  {% endif %}
+</main>
+
+<!-- NEBULA Mobile Bottom Navigation -->
+<div class="mobile-global-nav" role="navigation" aria-label="{{ _('Main navigation') }}" style="border-top: 1px solid var(--nebula-border); background: rgba(14, 17, 18, 0.97); transform: translateZ(0);">
+  <a href="{{ url_for('index') }}" style="color: var(--nebula-text-muted);">
+    <svg aria-hidden="true" focusable="false" xmlns="http://www.w3.org/2000/svg" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m3 9 9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><polyline points="9 22 9 12 15 12 15 22"/></svg>
+    <span>{{ _('Home') }}</span>
+  </a>
+  <a href="{{ url_for('twitch_live_hub') }}" style="color: var(--nebula-text-muted);">
+    <svg aria-hidden="true" focusable="false" xmlns="http://www.w3.org/2000/svg" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="2"/><path d="M16.24 7.76a6 6 0 0 1 0 8.49m-8.48-.01a6 6 0 0 1 0-8.49m11.31-2.82a10 10 0 0 1 0 14.14m-14.14 0a10 10 0 0 1 0-14.14"/></svg>
+    <span>{{ _('Live') }}</span>
+  </a>
+  {% if session.user_role == 'admin' %}
+  <a href="{{ url_for('channels_view') }}" class="active" aria-current="page">
+    <svg aria-hidden="true" focusable="false" xmlns="http://www.w3.org/2000/svg" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>
+    <span>{{ _('Streamer') }}</span>
+  </a>
+  {% endif %}
+  <form method="post" action="{{ url_for('logout') }}" class="sv-bottom-nav__logout">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <button type="submit">
+      <svg aria-hidden="true" focusable="false" xmlns="http://www.w3.org/2000/svg" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><polyline points="16 17 21 12 16 7"/><line x1="21" x2="9" y1="12" y2="12"/></svg>
+      <span>{{ _('Log out') }}</span>
+    </button>
+  </form>
+  {% with logout_all_variant = 'nav' %}{% include 'components/logout_everywhere.html' %}{% endwith %}
+</div>
+{% include 'components/js_i18n.html' %}
+<script nonce="{{ csp_nonce() }}">
+  (function () {
+    document.querySelectorAll('select[data-autosubmit]').forEach(function (sel) {
+      sel.addEventListener('change', function () { if (sel.form) sel.form.submit(); });
+    });
+    document.querySelectorAll('img[data-fallback-src]').forEach(function (img) {
+      function useFallback() {
+        var fb = img.getAttribute('data-fallback-src');
+        img.removeAttribute('data-fallback-src');
+        if (fb) img.src = fb;
+      }
+      if (img.complete && img.naturalWidth === 0 && img.getAttribute('src')) useFallback();
+      else img.addEventListener('error', useFallback, { once: true });
+    });
+  })();
+</script>
+
+</body>
+</html>

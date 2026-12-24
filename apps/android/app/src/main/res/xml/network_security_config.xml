@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- A home server often has no certificate. Android cannot express "private addresses only" here, so
+     ServerAddress.parse refuses plain http to every host outside the home network. -->
+<network-security-config>
+    <base-config cleartextTrafficPermitted="true" />
+</network-security-config>

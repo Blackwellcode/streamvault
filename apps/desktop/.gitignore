@@ -1,0 +1,20 @@
+.gradle/
+.gradle-user/
+.gradle-user-home/
+build/
+.kotlin/
+.idea/
+*.iml
+local.properties
+.env
+.env.*
+!.env.example
+*.pem
+*.jks
+*.keystore
+*.p12
+/vlc/
+/out/
+
+# libVLC copy for the package (scripts/vlc-bundle.ps1)
+/resources/windows/vlc/

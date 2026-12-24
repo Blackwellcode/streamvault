@@ -1,0 +1,33 @@
+{
+  "manifest_version": 3,
+  "name": "StreamVault: Open live",
+  "version": "1.0.0",
+  "description": "Opens the Twitch channel you are watching in the StreamVault desktop app with one click.",
+  "content_scripts": [
+    {
+      "matches": [
+        "https://www.twitch.tv/*",
+        "https://twitch.tv/*"
+      ],
+      "js": [
+        "twitch-login.js",
+        "content.js"
+      ],
+      "css": [
+        "content.css"
+      ],
+      "run_at": "document_idle"
+    }
+  ],
+  "action": {
+    "default_title": "Open in StreamVault"
+  },
+  "background": {
+    "service_worker": "background.js"
+  },
+  "icons": {
+    "16": "icons/icon16.png",
+    "48": "icons/icon48.png",
+    "128": "icons/icon128.png"
+  }
+}
