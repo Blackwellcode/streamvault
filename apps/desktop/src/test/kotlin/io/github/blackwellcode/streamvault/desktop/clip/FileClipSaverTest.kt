@@ -41,7 +41,7 @@ class FileClipSaverTest {
         val inputs = listOf("../x", "C:\\y", "a/b")
         for (input in inputs) {
             val result = save(root, job(streamer = input, filename = input), "safe")
-            assertTrue(result.startsWith(root.canonicalPath + File.separator))
+            assertTrue(File(result).canonicalPath.startsWith(root.canonicalPath + File.separator))
             assertTrue(java.io.File(result).isFile)
         }
     }

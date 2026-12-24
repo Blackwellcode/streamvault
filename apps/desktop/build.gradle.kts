@@ -8,7 +8,7 @@ plugins {
 
 group = "io.github.blackwellcode.streamvault"
 // Release builds pass the version of the Git tag: -PappVersion=1.2.3
-version = providers.gradleProperty("appVersion").getOrElse("0.4.0")
+version = providers.gradleProperty("appVersion").getOrElse("0.4.1")
 
 kotlin {
     jvmToolchain(21)

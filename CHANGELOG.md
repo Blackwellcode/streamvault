@@ -5,7 +5,11 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
-## [0.4.0] - 2026-12-24
+## [0.4.1] - 2026-12-24
+
+First release with the Android and Windows apps. 0.4.0 exists only as a tag and
+a container image; its Windows build stopped at a test that compared a short
+with a long Windows path.
 
 ### Upgrading from 0.3.0
 
