@@ -4,6 +4,8 @@ on:
   push:
     branches: [master]
   pull_request:
+  # The image is published only after these checks passed.
+  workflow_call:
 
 permissions:
   contents: read
@@ -63,7 +65,7 @@ jobs:
           persist-credentials: false
       - name: Syntax check
         run: |
-          for script in install.sh scripts/streamvault_vps.sh scripts/ci_smoke.sh scripts/ci_live_e2e.sh scripts/ci_fake_streamlink.sh bin/streamvault; do
+          for script in install.sh scripts/streamvault_vps.sh scripts/ci_smoke.sh scripts/ci_live_e2e.sh scripts/ci_fake_streamlink.sh bin/streamvault docker/entrypoint.sh docker/build-config.sh; do
             bash -n "$script"
             test -x "$script" || { echo "$script is not executable"; exit 1; }
           done

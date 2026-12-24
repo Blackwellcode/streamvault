@@ -53,8 +53,28 @@ docker exec streamvault cat /app/config/password
 
 Open `http://localhost:8090` and sign in as `vaultadmin` with the password from
 the last command. Recordings are stored in `./data`, which must belong to user
-ID 1000 or the ID set as `APP_UID`. Put a reverse proxy with HTTPS in front of
-it before you expose it to the internet, and set `VOD_SECURE_COOKIES=true`.
+ID 1000 or the ID set as `APP_UID`.
+
+**Settings** go into a `.env` file next to `docker-compose.image.yml`; the
+variables listed in that file are passed on.
+
+**HTTPS:** put a reverse proxy with HTTPS in front before you expose it to the
+internet. Set `VOD_SECURE_COOKIES=true`, `VOD_PUBLIC_BASE=https://<your-host>`
+and `TRUSTED_PROXY=<address or network of the proxy>`. Without `TRUSTED_PROXY`
+all visitors share one login limit. List only the proxy there: whoever is
+listed can claim any client address.
+
+**Backup:** save `./data` and the `config` volume together. The volume holds
+the generated `secret_key`; without it, stored cloud credentials cannot be
+decrypted (unless you set `VOD_SECRET_KEY` or `STORAGE_ENCRYPTION_KEY`
+yourself).
+
+**Reset a lost password:** put `VOD_ALLOW_ENV_LOGIN=true`, a `VOD_USER` name
+that does not exist yet (for example `rescue`) and a `VOD_PASS` into `.env`,
+and run `docker compose -f docker-compose.image.yml up -d`. Sign in with that
+name, set a new password for your account in the user management, then remove
+the three lines and run the command again. An existing name does not work: its
+stored password always wins.
 
 ### Install on a server (Ubuntu 22.04+ / Debian 12+)
 

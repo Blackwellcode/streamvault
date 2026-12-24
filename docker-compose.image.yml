@@ -25,10 +25,17 @@ services:
       - VOD_SECRET_KEY=${VOD_SECRET_KEY:-}
       # Must own ./data on the host (id -u).
       - APP_UID=${APP_UID:-1000}
+      # Only to reset a lost password, see the README.
+      - VOD_ALLOW_ENV_LOGIN=${VOD_ALLOW_ENV_LOGIN:-false}
+      # Address or network of a reverse proxy in front, e.g. 172.18.0.0/16.
+      - TRUSTED_PROXY=${TRUSTED_PROXY:-}
       - STORAGE_ENCRYPTION_KEY=${STORAGE_ENCRYPTION_KEY:-}
       # true once HTTPS is in place.
       - VOD_SECURE_COOKIES=${VOD_SECURE_COOKIES:-false}
       - VOD_PUBLIC_BASE=${VOD_PUBLIC_BASE:-}
+      - VOD_SHARE_TTL_SEC=${VOD_SHARE_TTL_SEC:-604800}
+      - METRICS_TOKEN=${METRICS_TOKEN:-}
+      - STORAGE_ALERT_WEBHOOK_URL=${STORAGE_ALERT_WEBHOOK_URL:-}
       - LIVE_TWITCH_EMBED=${LIVE_TWITCH_EMBED:-false}
       - LIVEBOT_ENABLED=${LIVEBOT_ENABLED:-true}
 

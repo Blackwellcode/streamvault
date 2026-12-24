@@ -14,7 +14,10 @@ All notable changes to this project are documented here. The format follows
   started with `docker-compose.image.yml`, without a clone of the repository.
 - The image starts without configuration. It generates a random password and
   session key on the first start and keeps them in the `config` volume,
-  readable by root only.
+  readable by root only. With an existing database it says so instead of
+  offering a password that would not work.
+- `TRUSTED_PROXY` tells the image which reverse proxy may report the client
+  address, so visitors behind it do not share one login limit.
 
 ### Changed
 
