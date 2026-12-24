@@ -157,6 +157,22 @@ class SessionRevocationTests(WebTestBase):
         self.assertEqual(other.get("/admin").status_code, 302)
         self.assertFalse(self.logged_in(other))
 
+    def test_stored_admin_changes_the_password_the_login_checks(self):
+        # The account named in VOD_USER, with a stored password that differs from VOD_PASS.
+        user = self.make_user(config.VOD_USER)
+        client, _ = self.login(user)
+        self.assertTrue(self.logged_in(client))
+        with client.session_transaction() as sess:
+            token = sess["_csrf_token"]
+        for current, status in ((config.VOD_PASS, 400), (self.PASSWORD, 200)):
+            response = client.post(
+                "/api/user/change-password",
+                json={"current_password": current, "new_password": "Another-Horse-45", "csrf_token": token},
+            )
+            self.assertEqual(response.status_code, status, response.get_data(as_text=True))
+        self.assertTrue(self.logged_in(self.login(user, "Another-Horse-45")[0]))
+        self.assertFalse(self.logged_in(self.login(user)[0]))
+
     def test_cookie_without_version_is_valid_until_first_revocation(self):
         user = self.make_user()
         client = self.webui.app.test_client()

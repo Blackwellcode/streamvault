@@ -17,6 +17,7 @@ STUBS = {
     "usermod": "exit 0",
     "chown": "exit 0",
     "install": "exit 0",
+    "nginx": '[ ! -e "$STREAMVAULT_REALIP_CONF" ] || ! grep -q "/33;" "$STREAMVAULT_REALIP_CONF"',
     "supervisord": 'echo "STARTED user=$VOD_USER pass=$VOD_PASS key=$VOD_SECRET_KEY"',
 }
 
@@ -97,6 +98,13 @@ class DockerEntrypointTests(unittest.TestCase):
                 result = self._start(TRUSTED_PROXY=value)
                 self.assertEqual(result.returncode, 64)
                 self.assertFalse(self.realip.exists())
+
+    def test_value_rejected_by_nginx_stops_the_start(self):
+        result = self._start(TRUSTED_PROXY="10.0.0.0/33")
+        self.assertEqual(result.returncode, 64)
+        self.assertIn("TRUSTED_PROXY", result.stderr)
+        self.assertNotIn("STARTED", result.stdout)
+        self.assertFalse(self.realip.exists())
 
 
 if __name__ == "__main__":

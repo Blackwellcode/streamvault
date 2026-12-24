@@ -29,6 +29,8 @@ All notable changes to this project are documented here. The format follows
 - `INSTALL.md` starts the local web interface with `python -m WEBUI.webui`;
   the former command failed on its imports.
 - `install.sh` no longer needs `sudo` to be installed when it runs as root.
+- The administrator named in `VOD_USER` can change the password in the web
+  interface. It was compared with `VOD_PASS` although the stored one counts.
 - The README states the real default of `VOD_SECURE_COOKIES`.
 
 ### Security

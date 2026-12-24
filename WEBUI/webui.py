@@ -8822,12 +8822,13 @@ def api_user_change_password():
     if not username:
         return jsonify({"ok": False, "error": gettext("Not authenticated.")}), 401
 
-    if config.VOD_USER and username.lower() == str(config.VOD_USER).lower():
+    # Same order as authenticate_user: a stored account wins over the environment.
+    user_row = database.get_user(username)
+    if not user_row and config.VOD_USER and username.lower() == str(config.VOD_USER).lower():
         if config.VOD_PASS and not _env_password_matches(current_pass):
             return jsonify({"ok": False, "error": gettext("The current password is incorrect.")}), 400
         return jsonify({"ok": False, "error": gettext("The system administrator's password can only be changed via environment variables.")}), 403
 
-    user_row = database.get_user(username)
     if not user_row:
         return jsonify({"ok": False, "error": gettext("User not found.")}), 404
 

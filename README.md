@@ -69,6 +69,10 @@ the generated `secret_key`; without it, stored cloud credentials cannot be
 decrypted (unless you set `VOD_SECRET_KEY` or `STORAGE_ENCRYPTION_KEY`
 yourself).
 
+**Move an existing `./data` here:** set `VOD_SECRET_KEY` (or
+`STORAGE_ENCRYPTION_KEY`) to the value of the old installation before the first
+start. With a new key, stored cloud credentials must be entered again.
+
 **Reset a lost password:** put `VOD_ALLOW_ENV_LOGIN=true`, a `VOD_USER` name
 that does not exist yet (for example `rescue`) and a `VOD_PASS` into `.env`,
 and run `docker compose -f docker-compose.image.yml up -d`. Sign in with that

@@ -33,6 +33,11 @@ if [ -n "${TRUSTED_PROXY:-}" ]; then
         echo "real_ip_header X-Forwarded-For;"
         echo "real_ip_recursive on;"
     } > "$REALIP_CONF"
+    if ! nginx -t -q; then
+        rm -f "$REALIP_CONF"
+        echo "StreamVault: nginx rejects TRUSTED_PROXY. It takes IP addresses or networks, separated by commas." >&2
+        exit 64
+    fi
 fi
 
 # First start without credentials: generate random ones and keep them in the

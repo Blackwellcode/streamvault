@@ -3,7 +3,7 @@
 #   docker exec streamvault cat /app/config/password
 # Sign in at http://localhost:8090 as "vaultadmin". To choose the credentials
 # yourself, set VOD_USER, VOD_PASS and VOD_SECRET_KEY in a .env file next to
-# this file.
+# this file before the first start; later the stored account wins.
 services:
   streamvault:
     image: ghcr.io/blackwellcode/streamvault:${STREAMVAULT_VERSION:-latest}
