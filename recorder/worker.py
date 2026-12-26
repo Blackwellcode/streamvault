@@ -735,6 +735,8 @@ def process_delete_folder(payload):
             continue
         if streamer:
             for cand in (streamer, streamer + "_", streamer + "__", streamer.rstrip("_")):
+                if _is_other_archive(streamer, cand):
+                    continue
                 extra = os.path.join(root, cand)
                 if extra and _is_direct_child(root, extra):
                     _rm_tree(extra)
@@ -747,7 +749,8 @@ def process_delete_folder(payload):
                 pdata = json.load(pf)
             del_keys = [k for k in pdata.keys() if k.lower().strip() == streamer.lower().strip() or k.lower().strip().rstrip("_") == streamer.lower().strip().rstrip("_")]
             for dk in del_keys:
-                del pdata[dk]
+                if not _is_other_archive(streamer, dk.strip()):
+                    del pdata[dk]
             with open(profiles_path, "w", encoding="utf-8") as pf:
                 json.dump(pdata, pf, indent=2, ensure_ascii=False)
     except Exception as exc:
@@ -767,6 +770,19 @@ def process_delete_folder(payload):
         logging.warning("DB table cleanup for %s failed: %s", streamer, exc)
 
     return ok and not os.path.exists(folder_path)
+
+
+def _is_other_archive(streamer, spelling):
+    """True when "name_" is a channel or folder of its own next to the deleted "name"."""
+    if spelling.lower() == streamer.strip().lower():
+        return False
+    if os.path.isdir(os.path.join(config.BASE_DIR, spelling)):
+        return True
+    try:
+        return bool(database.archive_owners(spelling)[spelling] - {streamer})
+    except database.DB_ACCESS_ERRORS as exc:
+        logging.warning("Files of %s kept, channel list unreadable: %s", spelling, exc)
+        return True
 
 
 def _is_direct_child(parent, path):

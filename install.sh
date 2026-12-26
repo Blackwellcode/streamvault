@@ -36,9 +36,40 @@ SERVICE_USER="streamvault"
 REPO_URL="https://github.com/Blackwellcode/streamvault.git"
 RAW_URL="https://raw.githubusercontent.com/Blackwellcode/streamvault"
 
-# Programs of the service user get a session of their own: on root's terminal they
-# could type commands into its shell (TIOCSTI). Usage: runuser -u USER -- COMMAND
-runuser() { command runuser "${@:1:3}" setsid -w "${@:4}"; }
+# Programs of the service user must not reach root's terminal: they could type commands
+# into its shell (TIOCSTI). They get a terminal of their own when all of ours is one,
+# otherwise a session of their own with the output passed through cat. runuser stays in
+# the foreground either way and ends its program on Ctrl+C.
+# Usage: runuser -u USER -- COMMAND [ARGUMENTS]
+runuser() {
+    local user="$2"
+    shift 3
+    if [[ -t 0 && -t 1 && -t 2 ]]; then
+        command runuser --pty -u "$user" -- "$@"
+        return
+    fi
+    if [[ -t 0 ]]; then
+        runuser -u "$user" -- "$@" </dev/null
+        return
+    fi
+    set -- command runuser -s /bin/sh -c 'exec "$@"' -- "$user" sh "$@"
+    if [[ -t 1 || -t 2 ]]; then
+        { { "$@" 2>&1 >&3 3>&- | (trap '' INT QUIT; exec cat >&2 3>&-); } 3>&1; } | (trap '' INT QUIT; exec cat)
+    else
+        "$@"
+    fi
+}
+
+# Copies files into a folder of the service user. They could have put links there that
+# lead elsewhere, so root only prepares a copy and the service user writes it.
+# Usage: copy_as_service_user STAGE TARGET
+copy_as_service_user() {
+    # The outer folder stays closed until root is done with the inner one.
+    chown -hR "${SERVICE_USER}:${SERVICE_USER}" "$1/tree"
+    chmod 711 "$1"
+    (cd / && runuser -u "${SERVICE_USER}" -- rsync -a "$1/tree/" "$2/")
+    rm -rf -- "$1"
+}
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
 # The installed tree belongs to the service user. Root must not take the
@@ -76,16 +107,24 @@ fi
 
 # 3. Directory Structure
 echo -e "${BLUE}[3/8] Creating directory structure...${NC}"
-mkdir -p "${INSTALL_DIR}" "${APP_DIR}" "${DATA_DIR}" "${LOG_DIR}" "${CONFIG_DIR}" "${RAMDISK_DIR}"
+mkdir -p "${INSTALL_DIR}"
+# Root keeps the folder itself, so nobody can swap the ones below for links.
+chown root:root "${INSTALL_DIR}"
+chmod 755 "${INSTALL_DIR}"
+# It is also the home of the service user, whose programs write to these two.
+CACHE_DIR="${INSTALL_DIR}/.cache"
+GUNICORN_DIR="${INSTALL_DIR}/.gunicorn"
+mkdir -p "${APP_DIR}" "${VENV_DIR}" "${CACHE_DIR}" "${GUNICORN_DIR}" "${DATA_DIR}" "${LOG_DIR}" "${CONFIG_DIR}" "${RAMDISK_DIR}"
 # Only what does not belong to the service user yet: on a running installation
 # chown -R fails when a file (database -wal, live segment) vanishes meanwhile.
-find "${INSTALL_DIR}" "${DATA_DIR}" "${LOG_DIR}" "${RAMDISK_DIR}" -ignore_readdir_race     '(' ! -user "${SERVICE_USER}" -o ! -group "${SERVICE_USER}" ')'     -exec chown -h "${SERVICE_USER}:${SERVICE_USER}" '{}' +
-chmod 755 "${INSTALL_DIR}" "${RAMDISK_DIR}"
+find "${APP_DIR}" "${VENV_DIR}" "${CACHE_DIR}" "${GUNICORN_DIR}" "${DATA_DIR}" "${LOG_DIR}" "${RAMDISK_DIR}" -ignore_readdir_race     '(' ! -user "${SERVICE_USER}" -o ! -group "${SERVICE_USER}" ')'     -execdir chown -h "${SERVICE_USER}:${SERVICE_USER}" '{}' +
+# Not as root: chmod would follow a link that replaced one of the folders.
+runuser -u "${SERVICE_USER}" -- chmod 755 "${RAMDISK_DIR}"
 # Nginx (www-data) must be able to traverse and read the archive when it
 # serves X-Accel-Redirect responses. Access is still gated by the internal
 # Nginx location and the application's authentication checks.
-chmod 755 "${DATA_DIR}"
-chmod 750 "${LOG_DIR}"
+runuser -u "${SERVICE_USER}" -- chmod 755 "${DATA_DIR}"
+runuser -u "${SERVICE_USER}" -- chmod 750 "${LOG_DIR}"
 
 # 4. Deploying Source Code
 echo -e "${BLUE}[4/8] Deploying application codebase...${NC}"
@@ -97,16 +136,20 @@ if [[ -f "${SCRIPT_DIR}/WEBUI/webui.py" ]]; then
     echo -e "${CYAN}[*] Copying from local source tree (${SCRIPT_DIR})...${NC}"
     [[ -r "${EXCLUDES_FILE}" ]] || { echo -e "${RED}[ERROR] ${EXCLUDES_FILE} missing.${NC}"; exit 1; }
     ROOT_SOURCE="${SCRIPT_DIR}"
-    rsync -a --exclude-from="${EXCLUDES_FILE}" "${SCRIPT_DIR}/" "${APP_DIR}/"
-    chown -R "${SERVICE_USER}:${SERVICE_USER}" "${APP_DIR}"
+    STAGE="$(mktemp -d)"
+    mkdir "${STAGE}/tree"
+    rsync -a --exclude-from="${EXCLUDES_FILE}" "${SCRIPT_DIR}/" "${STAGE}/tree/"
+    copy_as_service_user "${STAGE}" "${APP_DIR}"
     # 'streamvault update' pulls with git, so the history of an official clone
     # comes along. Hooks and the config stay behind: they may hold credentials
     # or commands. Checkouts of other remotes are copied without history.
     SOURCE_ORIGIN="$(git -c safe.directory='*' -C "${SCRIPT_DIR}" config --get remote.origin.url 2>/dev/null || true)"
     if [[ -d "${SCRIPT_DIR}/.git" && ! -L "${SCRIPT_DIR}/.git" && "${SCRIPT_DIR}" != "${APP_DIR}" \
         && "${SOURCE_ORIGIN}" =~ ^https://github\.com/Blackwellcode/streamvault(\.git)?/?$ ]]; then
-        rsync -a --exclude=/hooks/ --exclude=/config "${SCRIPT_DIR}/.git/" "${APP_DIR}/.git/"
-        chown -R "${SERVICE_USER}:${SERVICE_USER}" "${APP_DIR}/.git"
+        STAGE="$(mktemp -d)"
+        mkdir "${STAGE}/tree"
+        rsync -a --exclude=/hooks/ --exclude=/config "${SCRIPT_DIR}/.git/" "${STAGE}/tree/"
+        copy_as_service_user "${STAGE}" "${APP_DIR}/.git"
         runuser -u "${SERVICE_USER}" -- git -C "${APP_DIR}" init -q
         runuser -u "${SERVICE_USER}" -- git -C "${APP_DIR}" config remote.origin.url "${REPO_URL}"
         runuser -u "${SERVICE_USER}" -- git -C "${APP_DIR}" config remote.origin.fetch '+refs/heads/*:refs/remotes/origin/*'
@@ -115,7 +158,6 @@ else
     echo -e "${CYAN}[*] Cloning from GitHub repository (${REPO_URL})...${NC}"
     # The checkout belongs to the service user; git runs as that user so root
     # never executes repository hooks or leaves root-owned files behind.
-    chown "${SERVICE_USER}:${SERVICE_USER}" "${APP_DIR}"
     if [[ -d "${APP_DIR}/.git" ]]; then
         runuser -u "${SERVICE_USER}" -- git -C "${APP_DIR}" pull --ff-only
     else
@@ -131,7 +173,7 @@ fi
 
 # 5. Virtualenv & Dependencies
 echo -e "${BLUE}[5/8] Configuring Python virtual environment...${NC}"
-if [[ ! -d "${VENV_DIR}" ]]; then
+if [[ ! -x "${VENV_DIR}/bin/python3" ]]; then
     runuser -u "${SERVICE_USER}" -- python3 -m venv "${VENV_DIR}"
 fi
 runuser -u "${SERVICE_USER}" -- "${VENV_DIR}/bin/pip" install --upgrade pip -q
@@ -141,8 +183,8 @@ runuser -u "${SERVICE_USER}" -- "${VENV_DIR}/bin/pip" install -r "${APP_DIR}/req
 echo -e "${BLUE}[6/8] Generating production environment configuration...${NC}"
 ENV_FILE="${CONFIG_DIR}/env"
 if [[ ! -f "${ENV_FILE}" ]]; then
-    SECRET_KEY=$(python3 -c "import secrets; print(secrets.token_hex(32))")
-    INITIAL_PASS=$(python3 -c "import secrets; print(secrets.token_urlsafe(16))")
+    SECRET_KEY=$(python3 -I -c "import secrets; print(secrets.token_hex(32))")
+    INITIAL_PASS=$(python3 -I -c "import secrets; print(secrets.token_urlsafe(16))")
     cat > "${ENV_FILE}" <<EOF
 # StreamVault Production Environment
 VOD_HOST=127.0.0.1

@@ -773,9 +773,13 @@ def ban_ip(ip, ttl_sec=None):
         conn.close()
 
 def unban_ip(ip):
+    """Lift a ban and forget the failed logins that would throttle the address again."""
+    net = login_rate_key(ip)
     conn = database.get_db()
     try:
         conn.execute("DELETE FROM bans WHERE ip=?", (ip,))
+        conn.execute("DELETE FROM login_attempts WHERE ip=?", (net,))
+        conn.execute("DELETE FROM login_user_attempts WHERE net=?", (net,))
         conn.commit()
     finally:
         conn.close()
@@ -1560,7 +1564,7 @@ def archive_name_for(streamer):
     if not name:
         return None
     conf = database.get_channel_config(name)
-    if not conf:
+    if not conf and not database.channels_for_archive(name):
         for alt in (f"{name}_", name.rstrip("_")):
             if alt != name:
                 conf = database.get_channel_config(alt)
@@ -1779,14 +1783,17 @@ def add_live_channel(channel, force=False):
     Watching sets live=1 only where livebot.reset_live_flag() clears it again; the
     flag of a live-only channel (record=0, notify=1) belongs to the recorder's
     live monitor. livebot itself works from the demand markers, not the flag.
+    The row keeps an existing archive ("name_" for "name"): watching must not turn
+    the two spellings of one channel into two channels.
     """
+    archive = archive_name_for(channel) or channel
     with database.db_transaction() as conn:
         conn.execute(
             """
             INSERT OR IGNORE INTO channels (name, record, live, chat, platform, archive_name, notify)
             VALUES (?, 0, 1, 0, 'twitch', ?, 0)
             """,
-            (channel, channel),
+            (channel, archive),
         )
         conn.execute(
             "UPDATE channels SET live=1 WHERE name=? AND (? OR record=1 OR COALESCE(notify, 1)=0)",
@@ -2108,16 +2115,25 @@ def is_system_backup_slug(name):
     return val in ("systembackups", "systembackup", "backups", "backup")
 
 
+def _hyphen_folder(streamer):
+    """The name itself if it has a hyphen, which channel names lose; never a path."""
+    name = str(streamer or "").strip()
+    return name if "-" in name and re.fullmatch(r"[A-Za-z0-9_-]+", name) else None
+
+
+def _streamer_image_slugs(streamer):
+    """Folder and file names to look for: plain names only, never a path."""
+    slugs = []
+    for slug in (normalize_channel_name(archive_name_for(streamer)), normalize_channel_name(streamer),
+                 _hyphen_folder(streamer)):
+        if slug and slug not in slugs:
+            slugs.append(slug)
+    return slugs
+
+
 def find_local_streamer_banner_file(streamer):
     """Returns (directory, filename) if a local banner file exists, else None."""
-    archive_key = archive_name_for(streamer) or streamer
-    slugs = []
-    for s in [archive_key, streamer]:
-        norm = normalize_channel_name(s) or str(s or "").strip()
-        if norm and norm not in slugs:
-            slugs.append(norm)
-        if s and s not in slugs:
-            slugs.append(s)
+    slugs = _streamer_image_slugs(streamer)
 
     exts = [".jpg", ".jpeg", ".png", ".webp", ".gif"]
     banners_dir = os.path.join(config.META_DIR, "banners")
@@ -2135,8 +2151,8 @@ def find_local_streamer_banner_file(streamer):
 
     # 2. Check in data/<slug>/banner.<ext>
     for slug in slugs:
-        s_dir = os.path.join(config.BASE_DIR, slug)
-        if os.path.isdir(s_dir):
+        s_dir = safe_join(config.BASE_DIR, slug)
+        if s_dir and os.path.isdir(s_dir):
             for ext in exts:
                 for base in ("banner", "_banner", "header"):
                     fname = f"{base}{ext}"
@@ -2227,14 +2243,7 @@ def resolve_streamer_banner(streamer, archive_key, p_data, stream_info, twitch_l
 
 def find_local_streamer_avatar_file(streamer):
     """Returns (directory, filename) if a local avatar file exists, else None."""
-    archive_key = archive_name_for(streamer) or streamer
-    slugs = []
-    for s in [archive_key, streamer]:
-        norm = normalize_channel_name(s) or str(s or "").strip()
-        if norm and norm not in slugs:
-            slugs.append(norm)
-        if s and s not in slugs:
-            slugs.append(s)
+    slugs = _streamer_image_slugs(streamer)
 
     exts = [".jpg", ".jpeg", ".png", ".webp", ".gif"]
     avatars_dir = os.path.join(config.META_DIR, "avatars")
@@ -2252,8 +2261,8 @@ def find_local_streamer_avatar_file(streamer):
 
     # 2. Check in data/<slug>/avatar.<ext>
     for slug in slugs:
-        s_dir = os.path.join(config.BASE_DIR, slug)
-        if os.path.isdir(s_dir):
+        s_dir = safe_join(config.BASE_DIR, slug)
+        if s_dir and os.path.isdir(s_dir):
             for ext in exts:
                 for base in ("avatar", "_avatar", "profile", "logo"):
                     fname = f"{base}{ext}"
@@ -4252,11 +4261,17 @@ def streamer_visibility(streamer):
     primary = archive_name_for(streamer) or str(streamer or "").strip()
     profiles = load_profiles()
     # Media lookups also resolve the aliases, so one admin-only alias hides all.
-    base = str(primary or streamer or "").strip().rstrip("_")
-    for name in (primary, streamer, base, f"{base}_"):
-        entry = profiles.get(name) or {}
-        if str(entry.get("visibility") or "").strip().lower() == "admin":
-            return "admin"
+    def stored(name):
+        return str((profiles.get(name) or {}).get("visibility") or "").strip().lower()
+
+    aliases = {primary, streamer, *database.archive_aliases(primary)}
+    if any(stored(name) == "admin" for name in aliases):
+        return "admin"
+    # "name" and "name_" used to share this setting. A channel that never got its
+    # own keeps the stricter one of its neighbour until an admin decides.
+    base = str(primary or "").rstrip("_")
+    if not stored(primary) and "admin" in (stored(base), stored(f"{base}_")):
+        return "admin"
     return "members"
 
 
@@ -4339,8 +4354,10 @@ def can_view_streamer(streamer):
                           "Access check for %s without archive aliases (database error): %s", streamer, exc)
 
     # 1. Check disabled_channels (Folder explicitly shut off / disabled)
+    # A block covers both spellings ("name" and "name_"), even of two channels.
     disabled_set = ctx.get("disabled_channels") or set()
-    if any(c in disabled_set for c in candidates):
+    bases = {c.rstrip("_") for c in candidates} - {""}
+    if (candidates | bases | {f"{base}_" for base in bases}) & set(disabled_set):
         return False
 
     # 2. Check access_all_channels (Auto-enabled for all current and future streams)
@@ -4457,14 +4474,7 @@ def format_bytes_short(size_bytes):
 def related_archive_slugs(streamer):
     """Map archive names and channel aliases locally."""
     primary = archive_name_for(streamer) or str(streamer or "").strip()
-    slugs = set()
-    if primary:
-        slugs.add(primary)
-        base = primary.rstrip("_")
-        if base:
-            slugs.add(base)
-            slugs.add(f"{base}_")
-    return sorted(s for s in slugs if s)
+    return sorted(database.archive_aliases(primary))
 
 
 def _iter_runtime_state_files(safe_dir, exact_name, prefix, suffix):
@@ -7612,6 +7622,9 @@ def csrf_protect():
                     return redirect(login_redirect_target())
                 logging.warning(f"Login CSRF attempt from {get_client_ip()}")
                 return login_page_redirect()
+            # Logging out of a session that already ended: nothing left to protect.
+            if request.endpoint == "logout" and not session.get("logged_in"):
+                return login_page_redirect()
             logging.warning(f"CSRF violation attempt from {get_client_ip()} on {request.endpoint}")
             g.csrf_failed = True  # the apps fetch a new token instead of giving up
             abort(403)
@@ -8299,8 +8312,7 @@ def streamer_visibility_update(streamer):
         entry["visibility"] = vis
         profiles[archive] = entry
         # streamer_visibility() also reads the alias spellings; keep them in step.
-        base = str(archive).rstrip("_")
-        for alias in {streamer, base, f"{base}_"} & profiles.keys():
+        for alias in {streamer, *database.archive_aliases(archive)} & profiles.keys():
             profiles[alias] = {**(profiles[alias] or {}), "visibility": vis}
         save_profiles(profiles)
         bust_media_cache()
@@ -8908,8 +8920,9 @@ def admin_vod_access_role(role=None):
             return redirect(url_for("admin_view", error=gettext("Invalid folder slug.")))
         return redirect(url_for("admin_view", msg=gettext("Role access '%(slug)s' added.", slug=slug)))
     if action == "remove":
-        slug = database._normalize_vod_access_slug(request.form.get("streamer"))
-        if not slug or not database.remove_role_vod_access(role_key, slug):
+        requested = request.form.get("streamer")
+        slug = database._normalize_vod_access_slug(requested)
+        if not slug or not database.remove_role_vod_access(role_key, requested):
             return redirect(url_for("admin_view", error=gettext("Role access grant not found.")))
         return redirect(url_for("admin_view", msg=gettext("Role access '%(slug)s' removed.", slug=slug)))
     streamers = _parse_vod_access_form_streamers()
@@ -10865,7 +10878,7 @@ def chat_vod(streamer, filename):
             return Response("[]", 400, mimetype="application/json")
         from core import chat_chunker
         chunk_file = chat_chunker.get_chunk_file_path(
-            config.BASE_DIR, streamer, filename, chunk_idx, log_path=log_path
+            config.BASE_DIR, _hyphen_folder(streamer) or archive_name_for(streamer), filename, chunk_idx, log_path=log_path
         )
         if not chunk_file or not os.path.isfile(chunk_file):
             return Response("[]", 200, mimetype="application/json")
@@ -10883,7 +10896,7 @@ def chat_vod(streamer, filename):
     if request.args.get("meta") == "1":
         from core import chat_chunker
         meta = chat_chunker.ensure_chat_chunks(
-            config.BASE_DIR, streamer, filename, log_path
+            config.BASE_DIR, _hyphen_folder(streamer) or archive_name_for(streamer), filename, log_path
         )
         return jsonify(meta)
 

@@ -1030,11 +1030,7 @@ def media_aliases(streamer) -> set[str]:
         return set()
 
     def variants(name: str) -> set[str]:
-        out = set()
-        for item in (name, name.lower()):
-            base = item.rstrip("_")
-            out.update({item, base, f"{base}_"} if base else {item})
-        return out
+        return database.archive_aliases(name) | database.archive_aliases(name.lower())
 
     pairs = [
         (str(conf.get("name") or "").strip(), str(conf.get("archive_name") or "").strip())

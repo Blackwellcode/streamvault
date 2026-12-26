@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import time
 import unittest
 from unittest import mock
@@ -13,7 +14,8 @@ except ImportError:  # run as tests.test_account_rules
 
 from werkzeug.security import check_password_hash, generate_password_hash  # noqa: E402
 
-from core import database  # noqa: E402
+from core import chat_chunker, config, database  # noqa: E402
+from core.storage.service import media_aliases  # noqa: E402
 
 TOKEN = {"X-CSRFToken": "t"}
 
@@ -28,6 +30,128 @@ class ChannelAccessTests(AppApiBase):
                     "permissions": {"can_view_streams": True, "allowed_channels": ["pixelharbor"]},
                 }):
             return self.webui.can_view_streamer("lunarlab"), self.webui.can_view_streamer("pixelharbor")
+
+    def member_sees(self, *names):
+        with self.webui.app.test_request_context("/"), \
+                mock.patch.object(self.webui, "current_user_is_admin", return_value=False), \
+                mock.patch.object(self.webui, "current_user_role", return_value="member"), \
+                mock.patch.object(self.webui, "_get_current_user_context", return_value={
+                    "active": True, "role": "member", "access_all_channels": True,
+                    "disabled_channels": self.disabled, "permissions": {"can_view_streams": True},
+                }):
+            return [self.webui.can_view_streamer(name) for name in names]
+
+    disabled: frozenset = frozenset()
+
+    def add_channel(self, name, archive=None):
+        conn = database.get_db()
+        try:
+            conn.execute("INSERT INTO channels (name, archive_name) VALUES (?, ?)", (name, archive or name))
+            conn.commit()
+        finally:
+            conn.close()
+
+    def test_two_channels_that_differ_in_the_underscore_stay_apart(self):
+        for name in ("lunarlab", "lunarlab_"):
+            self.add_channel(name)
+        self.assertEqual(self.webui.related_archive_slugs("lunarlab"), ["lunarlab"])
+        self.assertEqual(self.webui.archive_name_for("lunarlab_"), "lunarlab_")
+        self.assertNotIn("lunarlab_", media_aliases("lunarlab"))
+        database.set_role_vod_access("member", ["lunarlab"])
+        self.assertEqual(self.member_sees("lunarlab", "lunarlab_"), [True, False])
+        database.set_role_vod_access("member", ["lunarlab_"])
+        self.assertEqual(database.list_role_vod_access("member"), ["lunarlab_"])
+        self.assertEqual(self.member_sees("lunarlab", "lunarlab_"), [False, True])
+        # An old folder next to them belongs to neither.
+        self.assertEqual(database.archive_aliases("lunarlab__"), {"lunarlab__"})
+        # Such a name opens the folder of the first channel, so its grant decides.
+        self.assertEqual(self.webui.archive_name_for("lunarlab__"), "lunarlab")
+        self.assertEqual(self.member_sees("lunarlab__"), [False])
+        # A block stays the stricter of both.
+        database.set_role_vod_access("member", ["lunarlab", "lunarlab_"])
+        self.assertEqual(self.member_sees("lunarlab", "lunarlab_"), [True, True])
+        self.disabled = frozenset({"lunarlab"})
+        self.assertEqual(self.member_sees("lunarlab", "lunarlab_"), [False, False])
+
+    def test_visibility_of_two_such_channels(self):
+        for name in ("lunarlab", "lunarlab_"):
+            self.add_channel(name)
+        self.webui.save_profiles({"lunarlab": {"visibility": "admin"}, "lunarlab_": {"url": "x"}})
+        self.assertEqual(self.webui.streamer_visibility("lunarlab_"), "admin", "shared before the update")
+        self.admin().post("/streamer/lunarlab_/visibility", data={"visibility": "members", "csrf_token": "t"})
+        self.assertEqual(self.webui.streamer_visibility("lunarlab_"), "members")
+        self.assertEqual(self.webui.streamer_visibility("lunarlab"), "admin")
+
+    def test_both_spellings_of_one_channel_belong_together(self):
+        for name, archive in (("lunarlab_", None), ("pixelharbor", "pixelharbor_")):
+            self.add_channel(name, archive)
+        self.assertEqual(self.webui.archive_name_for("lunarlab"), "lunarlab_")
+        self.assertEqual(self.webui.related_archive_slugs("lunarlab"), ["lunarlab", "lunarlab_"])
+        self.assertEqual(self.webui.related_archive_slugs("pixelharbor"), ["pixelharbor", "pixelharbor_"])
+        database.set_role_vod_access("member", ["lunarlab_"])
+        self.assertEqual(database.list_role_vod_access("member"), ["lunarlab_"])
+        self.assertEqual(self.member_sees("lunarlab", "lunarlab_", "pixelharbor"), [True, True, False])
+        # Older versions stored the short form; removing works in every spelling.
+        for stored in ("lunarlab", "lunarlab_"):
+            for requested in ("lunarlab", "lunarlab_"):
+                with self.subTest(stored=stored, requested=requested):
+                    conn = database.get_db()
+                    try:
+                        conn.execute("DELETE FROM role_vod_access")
+                        conn.execute("INSERT INTO role_vod_access (role, streamer) VALUES ('member', ?)", (stored,))
+                        conn.commit()
+                    finally:
+                        conn.close()
+                    self.assertEqual(self.member_sees("lunarlab", "lunarlab_"), [True, True])
+                    self.assertTrue(database.remove_role_vod_access("member", requested))
+                    self.assertEqual(database.list_role_vod_access("member"), [])
+
+    def test_watching_does_not_split_a_channel(self):
+        self.add_channel("lunarlab_")
+        database.set_role_vod_access("member", ["lunarlab_"])
+        self.webui.add_live_channel("lunarlab")
+        self.assertEqual(database.get_channel_config("lunarlab")["archive_name"], "lunarlab_")
+        self.assertEqual(self.webui.archive_name_for("lunarlab"), "lunarlab_")
+        self.assertEqual(self.member_sees("lunarlab", "lunarlab_"), [True, True])
+        self.webui.add_live_channel("newchannel")
+        self.assertEqual(database.get_channel_config("newchannel")["archive_name"], "newchannel")
+
+    def test_a_grant_stays_with_its_channel_when_the_neighbour_is_added(self):
+        self.add_channel("lunarlab_")
+        database.add_role_vod_access("member", "lunarlab_")
+        self.add_channel("lunarlab")
+        self.assertEqual(self.member_sees("lunarlab", "lunarlab_"), [False, True])
+
+    def test_a_grant_from_before_can_be_removed(self):
+        for name in ("lunarlab", "lunarlab_"):
+            self.add_channel(name)
+        database.set_role_vod_access("member", ["lunarlab_", "pixelharbor"])
+        conn = database.get_db()
+        try:
+            conn.execute("DELETE FROM channels WHERE name='lunarlab'")
+            conn.commit()
+        finally:
+            conn.close()
+        response = self.admin().post("/admin/vod-access/role", headers=TOKEN,
+                                     data={"action": "remove", "streamer": "lunarlab_"})
+        self.assertIn("msg=", response.headers["Location"])
+        self.assertEqual(database.list_role_vod_access("member"), ["pixelharbor"])
+
+    def test_deleting_a_channel_keeps_the_files_of_its_neighbour(self):
+        from recorder import worker
+
+        self.add_channel("lunarlab_")
+        thumbs = self.base / "thumbs"
+        for name in ("lunarlab", "lunarlab_"):
+            (thumbs / name).mkdir(parents=True)
+        (self.base / ".meta").mkdir(exist_ok=True)
+        profiles = self.base / ".meta" / "profiles.json"
+        profiles.write_text(json.dumps({"lunarlab": {}, "lunarlab_": {"visibility": "admin"}}), encoding="utf-8")
+        with mock.patch.object(config, "THUMB_ROOT", str(thumbs)), mock.patch.object(worker.time, "sleep"):
+            self.assertTrue(worker.process_delete_folder(
+                {"path": str(self.base / "lunarlab"), "streamer": "lunarlab"}))
+        self.assertEqual([path.name for path in thumbs.iterdir()], ["lunarlab_"])
+        self.assertEqual(json.loads(profiles.read_text(encoding="utf-8")), {"lunarlab_": {"visibility": "admin"}})
 
     def test_group_restriction_also_binds_members(self):
         with mock.patch("core.tube_auth.streamer_allowed_for_member", return_value=True):
@@ -72,7 +196,60 @@ class RoleOnGroupChangeTests(AppApiBase):
         self.assertEqual(self.move("anna"), "viewer")
 
 
+class NameInAddressTests(AppApiBase):
+    """A channel name from the address never becomes a path of its own."""
+
+    def test_chat_parts_are_written_to_the_folder_of_the_channel(self):
+        log = self.base / "lunarlab" / self.webui.CHAT_LOG_SUBDIR / "vod.jsonl"
+        log.parent.mkdir(exist_ok=True)
+        log.write_text('{"rel": 1, "user": "anna", "text": "hi"}\n', encoding="utf-8")
+        before = sorted(path.name for path in self.base.iterdir())
+        for query in ("meta=1", "chunk=0"):
+            self.assertEqual(self.admin().get(f"/chat/vod/lunar.lab/vod.mp4?{query}").status_code, 200)
+        self.assertEqual(sorted(path.name for path in self.base.iterdir()), before)
+        self.assertTrue((self.base / "lunarlab" / chat_chunker.CHAT_CHUNKS_DIRNAME / "vod").is_dir())
+
+    def test_chat_parts_refuse_other_folders(self):
+        for streamer, name in (("..", "vod.mp4"), ("", "vod.mp4"), ("a/b", "vod.mp4"), ("a\\b", "vod.mp4"),
+                               (".meta", "vod.mp4"), ("lunarlab", ""), ("lunarlab", ".."), ("lunarlab", ".")):
+            with self.subTest(streamer=streamer, name=name):
+                with self.assertRaises(ValueError):
+                    chat_chunker.get_chunks_dir(str(self.base), streamer, name)
+                with self.assertLogs("streamvault.chat_chunker", level="WARNING"):
+                    self.assertIsNone(chat_chunker.get_chunk_file_path(str(self.base), streamer, name, 0))
+                    self.assertFalse(chat_chunker.ensure_chat_chunks(str(self.base), streamer, name, "x")["ok"])
+
+    def test_folders_with_a_hyphen_keep_pictures_and_chat(self):
+        folder = self.base / "my-folder"
+        log = folder / self.webui.CHAT_LOG_SUBDIR / "vod.jsonl"
+        log.parent.mkdir(parents=True)
+        log.write_text('{"rel": 1, "user": "anna", "text": "hi"}\n', encoding="utf-8")
+        (folder / "vod.mp4").write_bytes(b"x")
+        (folder / "avatar.png").write_bytes(b"x")
+        self.assertIsNotNone(self.webui.find_local_streamer_avatar_file("my-folder"))
+        self.admin().get("/chat/vod/my-folder/vod.mp4?meta=1")
+        self.assertFalse((self.base / "myfolder").exists())
+
+    def test_pictures_come_from_the_folder_of_the_channel(self):
+        (self.base / "files").mkdir(exist_ok=True)
+        for folder in ("files", "lunarlab"):
+            for name in ("avatar.png", "banner.png"):
+                (self.base / folder / name).write_bytes(b"x")
+        for find in (self.webui.find_local_streamer_avatar_file, self.webui.find_local_streamer_banner_file):
+            self.assertEqual(find("lunarlab")[0], self.webui.safe_join(config.BASE_DIR, "lunarlab"))
+            for name in ("x\\..\\files", "x/../files", "..", ""):
+                self.assertIsNone(find(name), name)
+
+
 class SessionTests(AppApiBase):
+    def test_logout_after_the_session_ended_leads_to_the_login(self):
+        client = self.client()
+        response = client.post("/logout", data={"csrf_token": "old"})
+        self.assertEqual(response.status_code, 302)
+        self.assertIn("/login", response.headers["Location"])
+        # A running session is still protected against foreign pages.
+        self.assertEqual(self.client("anna").post("/logout", data={"csrf_token": "old"}).status_code, 403)
+
     def test_deactivated_account_can_open_the_login_page(self):
         client = self.client("anna")
         database.set_user_active("anna", False)
@@ -140,6 +317,31 @@ class BanTests(AppApiBase):
         self.bans["2001:db8::/64"] = 60
         self.assertEqual(self.post("/admin/unban/2001:db8::/64").status_code, 302)
         self.assertEqual(self.bans, {})
+
+
+class UnbanTests(AppApiBase):
+    def test_an_unbanned_address_may_log_in_again(self):
+        ip, net = "2001:db8::7", "2001:db8::/64"
+        now = time.time()
+        conn = database.get_db()
+        try:
+            for address in (net, "198.51.100.7"):
+                conn.execute("INSERT INTO login_attempts (ip, ts) VALUES (?, ?)", (address, now))
+                conn.execute("INSERT INTO login_user_attempts (username, net, ts) VALUES ('anna', ?, ?)",
+                             (address, now))
+            conn.commit()
+        finally:
+            conn.close()
+        self.webui.ban_ip(ip)
+        self.webui.unban_ip(ip)
+        conn = database.get_db()
+        try:
+            self.assertEqual(conn.execute("SELECT COUNT(*) FROM bans").fetchone()[0], 0)
+            for table, column in (("login_attempts", "ip"), ("login_user_attempts", "net")):
+                rows = [row[0] for row in conn.execute(f"SELECT {column} FROM {table}")]
+                self.assertEqual(rows, ["198.51.100.7"], table)
+        finally:
+            conn.close()
 
 
 if __name__ == "__main__":

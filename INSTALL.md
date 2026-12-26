@@ -172,8 +172,9 @@ sudo apt update && sudo apt install -y \
 ### Step 2: Create Dedicated Service User & Directories
 ```bash
 sudo useradd -r -s /bin/bash -d /opt/streamvault streamvault
-sudo mkdir -p /opt/streamvault /var/log/streamvault /var/lib/streamvault/data /dev/shm/streamvault_hls
-sudo chown -R streamvault:streamvault /opt/streamvault /var/log/streamvault /var/lib/streamvault /dev/shm/streamvault_hls
+sudo mkdir -p /opt/streamvault/app /opt/streamvault/venv /opt/streamvault/.cache /opt/streamvault/.gunicorn /var/log/streamvault /var/lib/streamvault/data /dev/shm/streamvault_hls
+# /opt/streamvault and /var/lib/streamvault stay with root, only the folders in them belong to the service user.
+sudo chown -R streamvault:streamvault /opt/streamvault/app /opt/streamvault/venv /opt/streamvault/.cache /opt/streamvault/.gunicorn /var/log/streamvault /var/lib/streamvault/data /dev/shm/streamvault_hls
 sudo chmod 755 /opt/streamvault
 ```
 

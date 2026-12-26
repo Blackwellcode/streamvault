@@ -16,9 +16,17 @@ CHAT_CHUNKS_DIRNAME = "chat_chunks"
 
 
 def get_chunks_dir(base_data_dir: str, streamer: str, vod_filename: str) -> str:
-    """Get the directory where chunks for a specific VOD are stored."""
-    base_name = os.path.splitext(os.path.basename(vod_filename))[0]
-    return os.path.join(base_data_dir, streamer, CHAT_CHUNKS_DIRNAME, base_name)
+    """Get the directory where chunks for a specific VOD are stored.
+
+    Raises ValueError for names that are not a plain folder below the archive.
+    """
+    folder = str(streamer or "")
+    base_name = os.path.splitext(os.path.basename(str(vod_filename or "")))[0]
+    if not folder or folder.startswith(".") or any(ch in folder for ch in '/\\:\0'):
+        raise ValueError("unsafe archive folder name")
+    if not base_name.strip(".") or "\\" in base_name or "\0" in base_name:
+        raise ValueError("unsafe recording name")
+    return os.path.join(base_data_dir, folder, CHAT_CHUNKS_DIRNAME, base_name)
 
 
 def ensure_chat_chunks(
@@ -32,7 +40,11 @@ def ensure_chat_chunks(
     Ensure 10-minute static JSON chunks exist for the given VOD chat log.
     Parses JSONL once and writes chunk_0.json, chunk_1.json, etc.
     """
-    chunks_dir = get_chunks_dir(base_data_dir, streamer, vod_filename)
+    try:
+        chunks_dir = get_chunks_dir(base_data_dir, streamer, vod_filename)
+    except ValueError as exc:
+        logger.warning("Chat chunks refused: %s", exc)
+        return {"ok": False, "error": str(exc), "total_chunks": 0}
     meta_path = os.path.join(chunks_dir, "meta.json")
 
     if not force and os.path.isfile(meta_path) and os.path.isfile(log_path):
@@ -128,7 +140,11 @@ def get_chunk_file_path(
     log_path: Optional[str] = None
 ) -> Optional[str]:
     """Get the absolute path to a specific chunk, generating chunks if missing."""
-    chunks_dir = get_chunks_dir(base_data_dir, streamer, vod_filename)
+    try:
+        chunks_dir = get_chunks_dir(base_data_dir, streamer, vod_filename)
+    except ValueError as exc:
+        logger.warning("Chat chunk refused: %s", exc)
+        return None
     chunk_file = os.path.join(chunks_dir, f"chunk_{chunk_idx}.json")
 
     if os.path.isfile(chunk_file):

@@ -587,10 +587,25 @@ _VOD_ACCESS_SEED: tuple[str, ...] = ()
 _ROLE_VOD_ACCESS_DEFAULT_ROLE = "member"
 
 
-def _normalize_vod_access_slug(streamer: str) -> str:
-    slug = str(streamer or "").strip().lower().rstrip("_")
+def _clean_vod_access_slug(streamer: str) -> str:
+    slug = str(streamer or "").strip().lower()
     slug = "".join(ch for ch in slug if ch.isalnum() or ch in ("_", "-"))
     return slug[:64]
+
+
+def _normalize_vod_access_slug(streamer: str) -> str:
+    """Stored form of a grant: without trailing "_" unless only that is a channel.
+
+    A grant for the channel "name_" must not pass to a channel "name" added later.
+    """
+    slug = _clean_vod_access_slug(streamer)
+    base = slug.rstrip("_")
+    if not base or base == slug:
+        return base
+    owners = archive_owners(slug, base)
+    if owners[slug] and not owners[base]:
+        return slug
+    return base if base in archive_aliases(slug) else slug
 
 
 def _normalize_vod_access_role(role: str) -> str:
@@ -627,7 +642,7 @@ def _migrate_role_vod_access(c):
     if not defaults:
         defaults = list(_VOD_ACCESS_SEED)
     for slug in defaults:
-        clean = _normalize_vod_access_slug(slug)
+        clean = _clean_vod_access_slug(slug).rstrip("_")
         if not clean:
             continue
         c.execute(
@@ -1164,6 +1179,48 @@ def stop_recording(name):
         conn.close()
 
 
+def archive_owners(*spellings) -> dict[str, set[str]]:
+    """For each folder name: the archives of the channels with that name or archive."""
+    owners: dict[str, set[str]] = {spelling: set() for spelling in spellings}
+    if not owners:
+        return owners
+    marks = ",".join("?" * len(owners))
+    conn = get_db()
+    try:
+        rows = conn.execute(
+            f"SELECT name, archive_name FROM channels WHERE name IN ({marks}) OR archive_name IN ({marks})",
+            (*owners, *owners),
+        ).fetchall()
+    finally:
+        conn.close()
+    for row in rows:
+        name = str(row["name"] or "").strip()
+        archive = str(row["archive_name"] or "").strip() or name
+        for spelling in {name, archive} & owners.keys():
+            owners[spelling].add(archive)
+    return owners
+
+
+def archive_aliases(name) -> set[str]:
+    """Spellings of a folder name (with and without trailing "_") that mean the same archive.
+
+    Older installations hold "name" and "name_" for one channel. When both are
+    channels of their own, they are different archives and must not be mixed.
+    """
+    slug = str(name or "").strip()
+    base = slug.rstrip("_")
+    if not base:
+        return {slug} if slug else set()
+    owners = archive_owners(*{slug, base, f"{base}_"})
+    own = owners.pop(slug)
+    if own:
+        return {slug} | {other for other, archives in owners.items() if not archives or archives & own}
+    # An old folder without a channel belongs to its neighbour only if there is just one.
+    if len(set().union(*owners.values())) > 1:
+        return {slug}
+    return {slug, *owners}
+
+
 def channels_for_archive(archive_name):
     """Return channel config dicts that belong to the given archive slug."""
     archive = str(archive_name or "").strip()
@@ -1435,14 +1492,18 @@ def remove_role_vod_access(role: str, streamer: str) -> bool:
     slug = _normalize_vod_access_slug(streamer)
     if not role_key or not slug:
         return False
+    # The grant may be stored in the other spelling of the same channel.
+    clean = _clean_vod_access_slug(streamer)
+    stored = sorted({slug, clean, *archive_aliases(clean)})
+    marks = ",".join("?" * len(stored))
     conn = get_db()
     try:
         cur = conn.execute(
-            "DELETE FROM role_vod_access WHERE role=? AND streamer=?",
-            (role_key, slug),
+            f"DELETE FROM role_vod_access WHERE role=? AND streamer IN ({marks})",
+            (role_key, *stored),
         )
         if role_key == _ROLE_VOD_ACCESS_DEFAULT_ROLE:
-            conn.execute("DELETE FROM vod_access_defaults WHERE streamer=?", (slug,))
+            conn.execute(f"DELETE FROM vod_access_defaults WHERE streamer IN ({marks})", stored)
         conn.commit()
         return cur.rowcount > 0
     finally:

@@ -63,27 +63,6 @@ def normalize_role(role: str | None, *, default: str = "viewer") -> str:
     return value
 
 
-def _slug_base(slug: str) -> str:
-    return str(slug or "").strip().rstrip("_").lower()
-
-
-def _expand_access_slugs(raw_slugs) -> set[str]:
-    """Expand stored bases into common archive aliases."""
-    slugs: set[str] = set()
-    for raw in raw_slugs or []:
-        text = str(raw or "").strip()
-        if not text:
-            continue
-        base = _slug_base(text)
-        if not base:
-            continue
-        slugs.add(base)
-        slugs.add(f"{base}_")
-        slugs.add(text)
-        slugs.add(text.lower())
-    return {s for s in slugs if s}
-
-
 def list_default_vod_access_slugs() -> list[str]:
     try:
         rows = database.list_role_vod_access(MEMBER_ROLE)
@@ -110,11 +89,6 @@ def effective_vod_access_bases(role: str | None = None) -> list[str]:
     return list_default_vod_access_slugs()
 
 
-def member_related_slugs(role: str | None = None) -> set[str]:
-    """Slugs the Member role may access."""
-    return _expand_access_slugs(effective_vod_access_bases(role or MEMBER_ROLE))
-
-
 def streamer_allowed_for_member(
     streamer: str,
     related_slugs: list[str] | None = None,
@@ -123,20 +97,11 @@ def streamer_allowed_for_member(
 ) -> bool:
     # username kept for call-site compatibility; allowlist is per role.
     _ = username
-    allow = member_related_slugs(role or MEMBER_ROLE)
-    allow_bases = {_slug_base(s) for s in allow}
-    candidates = set(related_slugs or [])
-    raw = str(streamer or "").strip()
-    if raw:
-        candidates.add(raw)
-        candidates.add(raw.rstrip("_"))
-        candidates.add(f"{raw.rstrip('_')}_")
-    for slug in candidates:
-        if not slug:
-            continue
-        if slug in allow or _slug_base(slug) in allow_bases:
-            return True
-    return False
+    allow = {str(slug or "").strip().lower() for slug in effective_vod_access_bases(role or MEMBER_ROLE)}
+    raw = str(streamer or "").strip().lower()
+    candidates = {raw, *database.archive_aliases(raw)}
+    candidates.update(str(slug or "").strip().lower() for slug in related_slugs or [])
+    return bool((candidates & allow) - {""})
 
 
 def approve_username(username: str) -> dict[str, Any]:

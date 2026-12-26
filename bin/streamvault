@@ -78,20 +78,35 @@ load_env() {
     fi
 }
 
-# Programs of the service user get a session of their own: on root's terminal they
-# could type commands into its shell (TIOCSTI). Usage: runuser -u USER -- COMMAND
-runuser() { command runuser "${@:1:3}" setsid -w "${@:4}"; }
+# Programs of the service user must not reach root's terminal: they could type commands
+# into its shell (TIOCSTI). They get a terminal of their own when all of ours is one,
+# otherwise a session of their own with the output passed through cat. runuser stays in
+# the foreground either way and ends its program on Ctrl+C.
+# Usage: runuser -u USER -- COMMAND [ARGUMENTS]
+runuser() {
+    local user="$2"
+    shift 3
+    if [[ -t 0 && -t 1 && -t 2 ]]; then
+        command runuser --pty -u "$user" -- "$@"
+        return
+    fi
+    if [[ -t 0 ]]; then
+        runuser -u "$user" -- "$@" </dev/null
+        return
+    fi
+    set -- command runuser -s /bin/sh -c 'exec "$@"' -- "$user" sh "$@"
+    if [[ -t 1 || -t 2 ]]; then
+        { { "$@" 2>&1 >&3 3>&- | (trap '' INT QUIT; exec cat >&2 3>&-); } 3>&1; } | (trap '' INT QUIT; exec cat)
+    else
+        "$@"
+    fi
+}
 
 # Runs a command as the service user when called as root: files that root leaves
 # behind (SQLite -wal, __pycache__) could not be written by the services.
 as_service_user() {
     if [[ $EUID -eq 0 ]] && id "${SERVICE_USER}" >/dev/null 2>&1; then
-        # The storage commands ask for passwords and need the terminal.
-        if type -P runuser >/dev/null 2>&1; then
-            command runuser -u "${SERVICE_USER}" -- "$@"
-        else
-            sudo -u "${SERVICE_USER}" -- "$@"
-        fi
+        runuser -u "${SERVICE_USER}" -- "$@"
     else
         "$@"
     fi
@@ -276,7 +291,7 @@ cmd_check() {
     load_env
     echo -e "${BLUE}[*] Validating StreamVault integrity...${NC}"
     cd "${APP_DIR}"
-    as_service_user setsid -w "${VENV_DIR}/bin/python3" -m compileall -q core recorder WEBUI
+    as_service_user "${VENV_DIR}/bin/python3" -m compileall -q core recorder WEBUI
     echo -e "${GREEN}[OK] Python syntax: valid.${NC}"
     if command -v nginx >/dev/null 2>&1; then
         nginx -t
@@ -287,6 +302,9 @@ cmd_check() {
 cmd_storage() {
     load_env
     cd "${APP_DIR}"
+    if [[ -t 0 && ! ( -t 1 && -t 2 ) ]]; then
+        echo "Note: no questions are asked while the output is redirected; pass all values as options." >&2
+    fi
     as_service_user "${VENV_DIR}/bin/python3" -m core.storage.cli "$@"
 }
 
