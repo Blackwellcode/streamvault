@@ -370,5 +370,97 @@ console.log(JSON.stringify([video.muted, video.unmutes]));
                 self.assertIn("StreamVaultMediaSession?.unmuteWhenAllowed(", source)
 
 
+class VodPlayerLayoutTests(unittest.TestCase):
+    """VOD chat column scrolls, and the activity strip stays clear of the controls."""
+
+    STATIC = TEMPLATES.parent / "static"
+
+    def _css_rule(self, path, selector):
+        source = path.read_text(encoding="utf-8")
+        match = re.search(re.escape(selector) + r"\s*\{([^}]*)\}", source)
+        self.assertIsNotNone(match, selector)
+        return match.group(1)
+
+    def _vod_source(self):
+        return (TEMPLATES / "vod.html").read_text(encoding="utf-8")
+
+    def test_chat_split_column_lets_the_chat_list_scroll(self):
+        self.assertIn("chat-split-col", self._vod_source())
+        split_rule = self._css_rule(self.STATIC / "style.css", "body.page-vod .chat-split-col")
+        self.assertRegex(split_rule, r"min-height\s*:\s*0\b")
+        list_rule = self._css_rule(self.STATIC / "style.css", "body.page-vod .chat-list")
+        self.assertRegex(list_rule, r"overflow-y\s*:\s*auto\b")
+
+    def test_heatmap_bar_lifts_the_control_bar_clear_of_the_activity_strip(self):
+        self.assertIn('id="vodHeatmapBar"', self._vod_source())
+        tube_css = self.STATIC / "css" / "tube_design_system.css"
+        rule = self._css_rule(tube_css, ".vod-timeline-heatmap-bar ~ .vod-controlbar")
+        match = re.search(r"bottom\s*:\s*(\d+(?:\.\d+)?)px\s*(?:!important)?", rule)
+        self.assertIsNotNone(match, rule)
+        self.assertGreaterEqual(float(match.group(1)), 14)
+
+    def test_activity_strip_takes_its_height_from_the_video(self):
+        tube_css = self.STATIC / "css" / "tube_design_system.css"
+        frame = "body.page-vod .player-wrapper:has(> .vod-timeline-heatmap-bar)"
+        self.assertRegex(self._css_rule(tube_css, frame), r"flex-direction\s*:\s*column")
+        self.assertRegex(self._css_rule(tube_css, frame + " > video"), r"min-height\s*:\s*0\b")
+        strip = self._css_rule(tube_css, ".player-wrapper > .vod-timeline-heatmap-bar")
+        self.assertRegex(strip, r"flex\s*:\s*0 0 14px")
+
+    def _heatmap_function(self):
+        source = self._vod_source()
+        start = source.index("function updateHeatmap()")
+        brace = source.index("{", start)
+        depth = 0
+        for index in range(brace, len(source)):
+            if source[index] == "{":
+                depth += 1
+            elif source[index] == "}":
+                depth -= 1
+                if depth == 0:
+                    return source[start:index + 1]
+        self.fail("updateHeatmap has unbalanced braces")
+
+    def _run_heatmap(self, chat_activity, messages, duration):
+        require_node(self)
+        header = "\n".join([
+            "const calls = [];",
+            "const ctx = { fillStyle: '', clearRect() {}, "
+            "fillRect(x, y, w, h) { calls.push({x, y, w, h, fillStyle: this.fillStyle}); } };",
+            "const canvas = { clientWidth: 800, width: 0, height: 0, "
+            "getContext() { return ctx; } };",
+            "globalThis.document = { getElementById(id) { "
+            "return id === 'vodHeatmapCanvas' ? canvas : null; } };",
+            "const player = { duration: %s };" % json.dumps(duration),
+            "let chatActivity = %s;" % json.dumps(chat_activity),
+            "let messages = %s;" % json.dumps(messages),
+        ])
+        script = (header + "\n" + self._heatmap_function()
+                  + "\nupdateHeatmap();\nprocess.stdout.write(JSON.stringify(calls));")
+        return json.loads(run_node(script))
+
+    def test_update_heatmap_draws_the_peak_from_chat_activity_when_no_messages_loaded(self):
+        counts = [1] * 80
+        counts[5] = 20
+        calls = self._run_heatmap({"counts": counts, "seconds": 10}, [], 0)
+        self.assertEqual(len(calls), 80)
+        peaks = [call for call in calls if call["fillStyle"] == "#e11d48"]
+        self.assertEqual(len(peaks), 1)
+        # 80 counts of 10s give an 800s duration; bin 5 of 80 lands at 5 * (800 / 80).
+        self.assertEqual(peaks[0]["x"], 50)
+        self.assertEqual(peaks[0]["y"], 2)
+        self.assertEqual(peaks[0]["h"], 12)
+
+    def test_update_heatmap_falls_back_to_loaded_messages_without_chat_activity(self):
+        messages = [{"rel": 0}] + [{"rel": 125}] * 20
+        calls = self._run_heatmap(None, messages, 800)
+        peaks = [call for call in calls if call["fillStyle"] == "#e11d48"]
+        self.assertEqual(len(peaks), 1)
+        # rel 125 of 800 lands in bin 12 of 80; at 800px wide that is x=120.
+        self.assertEqual(peaks[0]["x"], 120)
+        self.assertEqual(peaks[0]["y"], 2)
+        self.assertEqual(peaks[0]["h"], 12)
+
+
 if __name__ == "__main__":
     unittest.main()

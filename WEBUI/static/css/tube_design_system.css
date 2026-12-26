@@ -1737,6 +1737,34 @@ body:is(.page-twitch-watch-mobile, .page-mobile-player) .mobile-vod-details .vod
   border: 1px solid var(--ui-border-subtle);
   transition: opacity 0.2s ease, border-color 0.2s ease;
 }
+/* The control bar is laid over the bottom of the player: keep it off the chat activity (14px + 8px margin). */
+.vod-timeline-heatmap-bar ~ .vod-controlbar {
+  bottom: 22px !important;
+}
+/* The strip takes its height from the video, so the frame never cuts it off or squeezes it. */
+body.page-vod .player-wrapper:has(> .vod-timeline-heatmap-bar) {
+  display: flex !important;
+  flex-direction: column !important;
+}
+body.page-vod .player-wrapper:has(> .vod-timeline-heatmap-bar) > video {
+  flex: 1 1 0 !important;
+  height: auto !important;
+  min-height: 0 !important;
+}
+.player-wrapper > .vod-timeline-heatmap-bar {
+  flex: 0 0 14px;
+  box-sizing: border-box;
+}
+/* Narrow players: drop the volume slider first, then the time, so full screen stays reachable. */
+.vod-controlbar {
+  container-type: inline-size;
+}
+@container (max-width: 380px) {
+  .vod-controlbar > .vod-cb-vol { display: none !important; }
+}
+@container (max-width: 290px) {
+  .vod-controlbar > .vod-cb-time { display: none !important; }
+}
 .vod-timeline-heatmap-bar:hover {
   border-color: var(--ui-border-medium);
 }

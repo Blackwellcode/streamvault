@@ -7,12 +7,16 @@ that can be served directly by Nginx via X-Accel-Redirect and cached by browsers
 import os
 import json
 import logging
+import math
+import threading
 from typing import Optional, Dict, Any, List
 
 logger = logging.getLogger("streamvault.chat_chunker")
 
 CHUNK_DURATION_SEC = 600  # 10 minutes per chunk
 CHAT_CHUNKS_DIRNAME = "chat_chunks"
+ACTIVITY_BIN_SEC = 10  # resolution of the chat activity shown under the player
+MAX_ACTIVITY_SEC = 7 * 24 * 3600  # a broken timestamp must not grow the list without limit
 
 
 def get_chunks_dir(base_data_dir: str, streamer: str, vod_filename: str) -> str:
@@ -27,6 +31,18 @@ def get_chunks_dir(base_data_dir: str, streamer: str, vod_filename: str) -> str:
     if not base_name.strip(".") or "\\" in base_name or "\0" in base_name:
         raise ValueError("unsafe recording name")
     return os.path.join(base_data_dir, folder, CHAT_CHUNKS_DIRNAME, base_name)
+
+
+def _write_json(path: str, payload: Any) -> None:
+    """Replace path in one step: other requests read these files while a recording is still growing."""
+    tmp_path = f"{path}.{os.getpid()}-{threading.get_ident()}.tmp"
+    try:
+        with open(tmp_path, "w", encoding="utf-8") as out_f:
+            json.dump(payload, out_f, separators=(",", ":"))
+        os.replace(tmp_path, path)
+    finally:
+        if os.path.exists(tmp_path):
+            os.unlink(tmp_path)
 
 
 def ensure_chat_chunks(
@@ -51,7 +67,9 @@ def ensure_chat_chunks(
         try:
             if os.path.getmtime(meta_path) >= os.path.getmtime(log_path):
                 with open(meta_path, "r", encoding="utf-8") as f:
-                    return json.load(f)
+                    cached = json.load(f)
+                if isinstance(cached, dict) and "activity" in cached:
+                    return cached
         except (OSError, ValueError) as exc:
             logger.warning("chat chunk cache %s unreadable, rebuilding: %s", meta_path, exc)
 
@@ -61,6 +79,7 @@ def ensure_chat_chunks(
     os.makedirs(chunks_dir, exist_ok=True)
 
     chunks: Dict[int, List[Dict[str, Any]]] = {}
+    activity: Dict[int, int] = {}
     total_messages = 0
     skipped = 0
 
@@ -86,13 +105,16 @@ def ensure_chat_chunks(
                 except (TypeError, ValueError):
                     continue
 
-                if rel_sec < 0:
+                if not math.isfinite(rel_sec) or rel_sec < 0:
                     continue
 
                 chunk_idx = int(rel_sec // CHUNK_DURATION_SEC)
                 if chunk_idx not in chunks:
                     chunks[chunk_idx] = []
                 chunks[chunk_idx].append(data)
+                if rel_sec < MAX_ACTIVITY_SEC:
+                    activity_idx = int(rel_sec // ACTIVITY_BIN_SEC)
+                    activity[activity_idx] = activity.get(activity_idx, 0) + 1
                 total_messages += 1
 
         # One bad line is normally the half-written tail of a log that is still
@@ -109,8 +131,7 @@ def ensure_chat_chunks(
         for c_idx in range(total_chunks):
             chunk_msgs = chunks.get(c_idx, [])
             c_file = os.path.join(chunks_dir, f"chunk_{c_idx}.json")
-            with open(c_file, "w", encoding="utf-8") as out_f:
-                json.dump(chunk_msgs, out_f, separators=(",", ":"))
+            _write_json(c_file, chunk_msgs)
 
         meta = {
             "ok": True,
@@ -119,9 +140,10 @@ def ensure_chat_chunks(
             "chunk_duration": CHUNK_DURATION_SEC,
             "total_chunks": total_chunks,
             "total_messages": total_messages,
+            "activity_bin": ACTIVITY_BIN_SEC,
+            "activity": [activity.get(i, 0) for i in range(max(activity, default=-1) + 1)],
         }
-        with open(meta_path, "w", encoding="utf-8") as meta_f:
-            json.dump(meta, meta_f)
+        _write_json(meta_path, meta)
 
         logger.info(
             f"Generated {total_chunks} chat chunks ({total_messages} msgs) for {streamer}/{vod_filename}"

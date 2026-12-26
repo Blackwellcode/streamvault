@@ -1659,8 +1659,16 @@ body.page-vod .chat-header {
   letter-spacing: 0.12em;
   color: var(--text-muted);
 }
+/* Wraps chat header, filters and list: bounded, so that the list scrolls and follows the player. */
+body.page-vod .chat-split-col {
+  display: flex;
+  flex-direction: column;
+  flex: 1 1 auto;
+  min-height: 0;
+}
 body.page-vod .chat-list {
   flex: 1;
+  min-height: 0;
   overflow-y: auto;
 }
 body.page-vod .chat-line {

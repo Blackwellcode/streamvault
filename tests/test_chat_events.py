@@ -411,5 +411,90 @@ class ChatApiTests(unittest.TestCase):
         self.assertEqual(text, "Raider is raiding with 25 viewers!")
 
 
+class ChatChunkActivityTests(unittest.TestCase):
+    """core.chat_chunker activity bins, cached-meta rebuild and the timestamp cap."""
+
+    def setUp(self):
+        self._tmp = tempfile.TemporaryDirectory(prefix="streamvault-chat-chunker-")
+        self.addCleanup(self._tmp.cleanup)
+        self.base = self._tmp.name
+        self.log_path = os.path.join(self.base, "chat.jsonl")
+
+    def _write_log(self, rels):
+        with open(self.log_path, "w", encoding="utf-8") as handle:
+            for rel in rels:
+                handle.write(json.dumps({"rel": float(rel), "user": "user", "msg": "hi"}) + "\n")
+
+    def _ensure(self):
+        from core import chat_chunker
+
+        return chat_chunker.ensure_chat_chunks(
+            self.base, "streamer", "vod.mp4", self.log_path)
+
+    def _meta_path(self):
+        from core import chat_chunker
+
+        chunks_dir = chat_chunker.get_chunks_dir(self.base, "streamer", "vod.mp4")
+        return os.path.join(chunks_dir, "meta.json")
+
+    def test_activity_bins_count_messages_by_relative_second(self):
+        self._write_log([0, 5, 12, 601])
+        meta = self._ensure()
+        self.assertTrue(meta["ok"], meta)
+        self.assertEqual(meta["activity_bin"], 10)
+        activity = meta["activity"]
+        self.assertEqual(activity[0], 2)
+        self.assertEqual(activity[1], 1)
+        self.assertEqual(activity[60], 1)
+        self.assertEqual(len(activity), 61)
+        self.assertEqual(meta["total_messages"], 4)
+        self.assertEqual(sum(activity), meta["total_messages"])
+
+    def test_meta_without_activity_is_rebuilt_even_when_newer_than_the_log(self):
+        self._write_log([0, 12])
+        self.assertIn("activity", self._ensure())
+        meta_path = self._meta_path()
+        with open(meta_path, "w", encoding="utf-8") as handle:
+            json.dump({"ok": True, "total_messages": 99, "total_chunks": 1}, handle)
+        now = time.time()
+        os.utime(self.log_path, (now - 100, now - 100))
+        os.utime(meta_path, (now, now))
+        rebuilt = self._ensure()
+        self.assertEqual(rebuilt["total_messages"], 2)
+        self.assertEqual(rebuilt["activity_bin"], 10)
+        self.assertEqual(rebuilt["activity"], [1, 1])
+        with open(meta_path, encoding="utf-8") as handle:
+            self.assertEqual(json.load(handle)["activity"], [1, 1])
+
+    def test_broken_timestamps_do_not_stop_the_whole_log(self):
+        self._write_log([0, float("nan"), float("inf"), 12])
+        meta = self._ensure()
+        self.assertTrue(meta["ok"], meta)
+        self.assertEqual(meta["activity"], [1, 1])
+
+    def test_failed_write_keeps_the_previous_chunk(self):
+        from core import chat_chunker
+
+        path = os.path.join(self.base, "chunk_0.json")
+        chat_chunker._write_json(path, [1])
+        with mock.patch.object(chat_chunker.json, "dump", side_effect=OSError("disk full")):
+            with self.assertRaises(OSError):
+                chat_chunker._write_json(path, [1, 2])
+        with open(path, encoding="utf-8") as handle:
+            self.assertEqual(json.load(handle), [1])
+        self.assertEqual([name for name in os.listdir(self.base) if name.endswith(".tmp")], [])
+
+    def test_timestamp_beyond_max_activity_is_counted_but_does_not_extend_the_list(self):
+        from core import chat_chunker
+
+        self._write_log([0, 5, 12, 150])
+        with mock.patch.object(chat_chunker, "MAX_ACTIVITY_SEC", 100):
+            meta = self._ensure()
+        self.assertEqual(meta["activity_bin"], 10)
+        self.assertEqual(meta["activity"], [2, 1])
+        self.assertEqual(sum(meta["activity"]), 3)
+        self.assertEqual(meta["total_messages"], 4)
+
+
 if __name__ == "__main__":
     unittest.main()
