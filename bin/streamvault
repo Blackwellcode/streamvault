@@ -9,6 +9,8 @@ APP_DIR="${STREAMVAULT_DIR:-/opt/streamvault/app}"
 VENV_DIR="${STREAMVAULT_VENV:-/opt/streamvault/venv}"
 ENV_FILE="${STREAMVAULT_ENV:-/etc/streamvault/env}"
 SERVICE_USER="${STREAMVAULT_USER:-streamvault}"
+GUARD_LIB="/usr/local/lib/streamvault/recording-guard.sh"
+RAW_URL="https://raw.githubusercontent.com/Blackwellcode/streamvault"
 
 # Visual helpers
 RED='\033[0;31m'
@@ -76,12 +78,17 @@ load_env() {
     fi
 }
 
+# Programs of the service user get a session of their own: on root's terminal they
+# could type commands into its shell (TIOCSTI). Usage: runuser -u USER -- COMMAND
+runuser() { command runuser "${@:1:3}" setsid -w "${@:4}"; }
+
 # Runs a command as the service user when called as root: files that root leaves
 # behind (SQLite -wal, __pycache__) could not be written by the services.
 as_service_user() {
     if [[ $EUID -eq 0 ]] && id "${SERVICE_USER}" >/dev/null 2>&1; then
-        if command -v runuser >/dev/null 2>&1; then
-            runuser -u "${SERVICE_USER}" -- "$@"
+        # The storage commands ask for passwords and need the terminal.
+        if type -P runuser >/dev/null 2>&1; then
+            command runuser -u "${SERVICE_USER}" -- "$@"
         else
             sudo -u "${SERVICE_USER}" -- "$@"
         fi
@@ -90,10 +97,43 @@ as_service_user() {
     fi
 }
 
+# The root-owned copy from install.sh. The one in the application tree belongs
+# to the service user; root only takes it while this command itself still runs
+# from there (installations before 0.4.2).
+guard_library() {
+    local app_copy="${APP_DIR}/scripts/recording-guard.sh" self
+    self="$(readlink -f "${BASH_SOURCE[0]:-$0}" 2>/dev/null || true)"
+    if [[ ! -r "$GUARD_LIB" ]] && { [[ $EUID -ne 0 ]] || [[ "$self" == "$(readlink -f "$APP_DIR")"/* ]]; }; then
+        echo "$app_copy"
+    else
+        echo "$GUARD_LIB"
+    fi
+}
+
+# Replaces this command and its helper with the current version. Root downloads
+# the files itself, always from main: neither the files nor the name of the
+# branch may come from the service user's repository.
+refresh_cli() {
+    local src
+    src="$(mktemp -d)"
+    if curl -fsSL --create-dirs -o "$src/bin/streamvault" "$RAW_URL/main/bin/streamvault" \
+        && curl -fsSL --create-dirs -o "$src/scripts/recording-guard.sh" "$RAW_URL/main/scripts/recording-guard.sh" \
+        && install -d -o root -g root -m 755 "$(dirname "$GUARD_LIB")" \
+        && install -o root -g root -m 644 "$src/scripts/recording-guard.sh" "$GUARD_LIB" \
+        && rm -f /usr/local/bin/streamvault \
+        && install -o root -g root -m 755 "$src/bin/streamvault" /usr/local/bin/streamvault; then
+        echo -e "${GREEN}[OK] Command /usr/local/bin/streamvault updated.${NC}"
+    else
+        echo -e "${YELLOW}[!] The streamvault command was not updated; re-run install.sh from a fresh clone.${NC}"
+    fi
+    rm -rf "$src"
+}
+
 # Usage: guard_recordings <force-flag>. Exits 1 when recordings would be cut or
 # the archive cannot be scanned (shared logic: scripts/recording-guard.sh).
 guard_recordings() {
-    local force="${1:-0}" guard_lib="${APP_DIR}/scripts/recording-guard.sh"
+    local force="${1:-0}" guard_lib
+    guard_lib="$(guard_library)"
     load_env
     if [[ ! -r "$guard_lib" ]]; then
         if [[ "$force" != "1" ]]; then
@@ -215,6 +255,7 @@ cmd_update() {
     else
         echo -e "${YELLOW}[!] No livebot unit; re-run install.sh from a fresh clone to get live playback.${NC}"
     fi
+    refresh_cli
     systemctl restart "${units[@]}"
     echo -e "${GREEN}[OK] Update completed and daemons restarted.${NC}"
 }
@@ -235,7 +276,7 @@ cmd_check() {
     load_env
     echo -e "${BLUE}[*] Validating StreamVault integrity...${NC}"
     cd "${APP_DIR}"
-    as_service_user "${VENV_DIR}/bin/python3" -m compileall -q core recorder WEBUI
+    as_service_user setsid -w "${VENV_DIR}/bin/python3" -m compileall -q core recorder WEBUI
     echo -e "${GREEN}[OK] Python syntax: valid.${NC}"
     if command -v nginx >/dev/null 2>&1; then
         nginx -t

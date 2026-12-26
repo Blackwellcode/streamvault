@@ -18,7 +18,7 @@ from core import database
 from core.database import get_db, init_db
 from core.mp4_utils import (
     BROWSER_MP4_MOVFLAGS,
-    finalize_if_fragmented,
+    finalize_mp4,
     is_archive_mp4_filename,
     is_transient_media_filename,
 )
@@ -1043,6 +1043,26 @@ def _is_remuxable_vod_filename(filename):
     return False
 
 
+def _acquire_remux_lock(lock_path):
+    """Take the lock file; one left behind by a killed worker is replaced."""
+    for _attempt in range(2):
+        try:
+            os.close(os.open(lock_path, os.O_CREAT | os.O_EXCL | os.O_WRONLY))
+            return True
+        except FileExistsError:
+            try:
+                if time.time() - os.path.getmtime(lock_path) <= REMUX_FILE_TIMEOUT_SEC + 300:
+                    return False
+                os.remove(lock_path)
+                logging.warning("Stale remux lock removed: %s", lock_path)
+            except FileNotFoundError:
+                continue
+            except OSError as exc:
+                logging.warning("Stale remux lock %s not removed: %s", lock_path, exc)
+                return False
+    return False
+
+
 def _remux_file(path, reencode_audio, output_path=None):
     ffmpeg = shutil.which("ffmpeg") or "ffmpeg"
     final_path = output_path or path
@@ -1050,10 +1070,7 @@ def _remux_file(path, reencode_audio, output_path=None):
         final_path = os.path.splitext(path)[0] + ".mp4"
     tmp_path = f"{final_path}.remux.mp4"
     lock_path = f"{path}.remux.lock"
-    try:
-        fd = os.open(lock_path, os.O_CREAT | os.O_EXCL | os.O_WRONLY)
-        os.close(fd)
-    except FileExistsError:
+    if not _acquire_remux_lock(lock_path):
         return False, "Remux already running"
 
     try:
@@ -1084,7 +1101,7 @@ def _remux_file(path, reencode_audio, output_path=None):
                         pass
                 return False, (result.stderr.strip() or "FFmpeg error")
             try:
-                finalize_if_fragmented(tmp_path)
+                finalize_mp4(tmp_path)
             except Exception as exc:
                 if os.path.exists(tmp_path):
                     try:

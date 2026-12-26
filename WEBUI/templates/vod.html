@@ -291,6 +291,7 @@
     {% endif %}
     {% include 'components/js_i18n.html' %}
     {% if hls_ready %}<script src="https://cdn.jsdelivr.net/npm/hls.js@1.7.5/dist/hls.min.js" integrity="sha384-OYXwUsBNRex9vwWB4Qxhv5BJQXmysScivKT6Q/AC3xiCOcczxtUcVMrTZ4DbM7M2" crossorigin="anonymous"></script>{% endif %}
+    <script src="{{ url_for('static', filename='share_link.js', v=ASSET_VERSION) }}"></script>
     <script src="{{ url_for('static', filename='hls_support.js', v=ASSET_VERSION) }}"></script>
 <script src="{{ url_for('static', filename='chat_bottom_sync.js', v=ASSET_VERSION) }}"></script>
     <script src="{{ url_for('static', filename='media_session.js', v=ASSET_VERSION) }}"></script>
@@ -336,7 +337,8 @@
         const RESUME_END_GUARD_SEC = 30;
         const urlParams = new URLSearchParams(window.location.search);
         const tParam = urlParams.get('t');
-        const requestedStart = tParam ? parseFloat(tParam) : NaN;
+        // Without ?t= playback resumes where this browser stopped.
+        const requestedStart = parseFloat(tParam || localStorage.getItem(key));
         let resumeReady = false;
         let lastSavedSecond = -1;
         let vodAutoplayAttempted = false;
@@ -486,7 +488,7 @@
           const hasDuration = Number.isFinite(vPlayer.duration) && vPlayer.duration > 0;
           const canStartFromUrl = Number.isFinite(requestedStart)
             && requestedStart > 1
-            && (!hasDuration || requestedStart < vPlayer.duration - 1);
+            && (!hasDuration || requestedStart < vPlayer.duration - (tParam ? 1 : RESUME_END_GUARD_SEC));
 
           if (!canStartFromUrl) {
             resumeReady = true;
@@ -894,7 +896,7 @@
             const res = await fetch(url, {method:'POST', body:fd, headers:{'X-Requested-With':'XMLHttpRequest'}});
             if(res.ok) {
                 const data = await res.json();
-                await copyToClipboard(data.link);
+                await window.svCopyLink(data.link, {{ _('Copy this link:')|tojson }});
                 btn.classList.add('is-success');
                 btn.title = {{ _('Link copied')|tojson }};
             } else {

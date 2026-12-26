@@ -153,8 +153,9 @@ class OneDriveProvider(StorageProvider):
         return f"{GRAPH}/me/drive/root:/{self._path(remote_path)}:{suffix}"
 
     def _api(self, method: str, url: str, **kwargs):
+        extra = kwargs.pop("headers", None)
         for attempt in range(2):
-            kwargs["headers"] = self._headers(**(kwargs.get("headers") or {}))
+            kwargs["headers"] = self._headers(extra)
             response = http.request(method, url, provider=self.type_id, **kwargs)
             if response.status_code == 401 and attempt == 0:
                 close_quietly(response, provider=self.type_id)

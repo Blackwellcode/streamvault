@@ -8,7 +8,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: StreamVault VERSION\n"
 "Report-Msgid-Bugs-To: EMAIL@ADDRESS\n"
-"POT-Creation-Date: 2026-12-24 13:28+0100\n"
+"POT-Creation-Date: 2026-12-26 18:58+0100\n"
 "PO-Revision-Date: 2026-11-03 19:31+0100\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language: tr\n"
@@ -17,7 +17,7 @@ msgstr ""
 "MIME-Version: 1.0\n"
 "Content-Type: text/plain; charset=utf-8\n"
 "Content-Transfer-Encoding: 8bit\n"
-"Generated-By: Babel 2.18.0\n"
+"Generated-By: Babel 2.19.0\n"
 
 #, python-format
 msgid "%(channel)s added (%(mode)s)."
@@ -94,6 +94,14 @@ msgstr "%(days)s gün önce"
 #, python-format
 msgid "%(field)s is missing."
 msgstr "%(field)s eksik."
+
+#, python-format
+msgid "%(ip)s is banned."
+msgstr "%(ip)s engellendi."
+
+#, python-format
+msgid "%(ip)s is no longer banned."
+msgstr "%(ip)s artık engelli değil."
 
 #, python-format
 msgid "%(minutes)s min ago"
@@ -537,6 +545,10 @@ msgstr "Rozet senkronizasyonu başlatıldı."
 msgid "Ban"
 msgstr "Yasakla"
 
+#, python-format
+msgid "Ban %(ip)s permanently? Nobody can sign in from this address any more."
+msgstr "%(ip)s kalıcı olarak engellensin mi? Bu adresten artık kimse giriş yapamaz."
+
 msgid "Ban IP"
 msgstr "IP'yi yasakla"
 
@@ -827,6 +839,9 @@ msgstr "Kopyala"
 
 msgid "Copy link"
 msgstr "Bağlantıyı kopyala"
+
+msgid "Copy this link:"
+msgstr "Bu bağlantıyı kopyalayın:"
 
 msgid "Could not create clip."
 msgstr "Klip oluşturulamadı."
@@ -3316,6 +3331,9 @@ msgstr "Twitch yayınları yüklenemedi."
 msgid "Type"
 msgstr "Tür"
 
+msgid "Unban"
+msgstr "Engeli kaldır"
+
 msgid "Unchanged."
 msgstr "Değişmedi."
 
@@ -3589,6 +3607,9 @@ msgstr "Dün, %(time)s"
 
 msgid "You can agree now."
 msgstr "Artık onaylayabilirsiniz."
+
+msgid "You cannot ban your own IP address."
+msgstr "Kendi IP adresinizi engelleyemezsiniz."
 
 msgid "You cannot deactivate your own administrator account."
 msgstr "Kendi yönetici hesabınızı devre dışı bırakamazsınız."

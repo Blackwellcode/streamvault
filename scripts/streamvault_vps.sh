@@ -76,8 +76,9 @@ cleanup() {
 }
 trap cleanup EXIT
 
-as_service() { runuser -u "$SERVICE_USER" -- "$@"; }
-as_nginx()   { runuser -u "$NGINX_USER" -- "$@"; }
+# In a session of their own: on root's terminal they could type into its shell.
+as_service() { runuser -u "$SERVICE_USER" -- setsid -w "$@"; }
+as_nginx()   { runuser -u "$NGINX_USER" -- setsid -w "$@"; }
 have()       { command -v "$1" >/dev/null 2>&1; }
 
 # ------------------------------------------------------------------------------
@@ -933,9 +934,21 @@ do_deploy() {
         restart_services
         exit 1
     fi
+    check_cli
     N_PASS=0; N_WARN=0; N_FAIL=0
     RUN_TESTS=0
     do_validate
+}
+
+# The streamvault command is a root-owned copy that a deploy does not replace:
+# the application tree belongs to the service user, root installs nothing from it.
+check_cli() {
+    local cli="${1:-/usr/local/bin/streamvault}" guard="${2:-/usr/local/lib/streamvault/recording-guard.sh}"
+    [[ -e "$cli" || -L "$cli" ]] || return 0
+    if [[ -L "$cli" ]] || ! cmp -s "$cli" "${APP_DIR}/bin/streamvault" \
+        || ! cmp -s "$guard" "${APP_DIR}/scripts/recording-guard.sh"; then
+        printf '%s%s is from another version. Run install.sh once from a fresh clone.%s\n' "$C_YLW" "$cli" "$C_OFF"
+    fi
 }
 
 do_rollback() {

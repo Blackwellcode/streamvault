@@ -96,6 +96,7 @@
 {% endblock %}
 
 {% block scripts %}
+<script src="{{ url_for('static', filename='share_link.js', v=ASSET_VERSION) }}"></script>
 <script nonce="{{ csp_nonce() }}">
   function fileSelected(input) {
     if (input.files && input.files[0]) {
@@ -114,10 +115,11 @@
       const res = await fetch(url, {method:'POST', body:fd, headers:{'X-Requested-With':'XMLHttpRequest'}});
       if(res.ok) {
         const data = await res.json();
-        if (navigator.clipboard) {
-          await navigator.clipboard.writeText(data.link);
+        if (await window.svCopyLink(data.link, {{ _('Copy this link:')|tojson }})) {
           alert({{ _('Link copied to clipboard:')|tojson }} + "\n" + data.link);
         }
+      } else {
+        alert({{ _('Sharing failed')|tojson }});
       }
     } catch(e) { console.error(e); }
   }

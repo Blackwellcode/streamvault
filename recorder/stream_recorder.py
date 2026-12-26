@@ -3,6 +3,7 @@
 import atexit
 import ctypes
 import fcntl
+import functools
 import json
 import logging
 import multiprocessing
@@ -36,7 +37,7 @@ from core import twitch_api
 from core import twitch_eventsub
 from core.mp4_utils import (
     BROWSER_MP4_MOVFLAGS,
-    finalize_if_fragmented,
+    finalize_mp4,
     is_archive_mp4_filename,
 )
 
@@ -1246,6 +1247,33 @@ def cleanup_stale_recording_metadata(recordings_dir, source_channel=None):
             clear_current_recording(recordings_dir, filename=owned_name, source_channel=source_channel)
 
 
+def rescue_interrupted_recording(recordings_dir, source_channel, min_age=0):
+    """Salvage the .part file the source's marker names, before the marker goes.
+
+    Without the marker nothing refers to that file any more. Returns False when
+    the file was written less than ``min_age`` seconds ago: a process left over
+    from a crash may still write it, so the marker has to stay for now.
+    """
+    info = load_current_recording(recordings_dir, source_channel) or {}
+    info_source = str(info.get("source") or "").strip()
+    filename = os.path.basename(str(info.get("filename") or ""))
+    if not filename or info_source != source_channel:
+        return True
+    names = [filename, os.path.basename(str(info.get("record_file") or "")),
+             os.path.splitext(filename)[0] + ".mkv"]
+    for name in dict.fromkeys(name for name in names if name):
+        output_path = os.path.join(recordings_dir, name)
+        temp_path = f"{output_path}{TEMP_OUTPUT_SUFFIX}"
+        try:
+            age = time.time() - os.path.getmtime(temp_path)
+        except OSError:
+            continue
+        if age < min_age:
+            return False
+        salvage_temp_recording(temp_path, output_path, reason="interrupted", source_channel=source_channel)
+    return True
+
+
 def parse_recording_timestamp(filename, source_channel=None, archive_channel=None):
     """Parse timestamps from legacy and platform-tagged recording names.
 
@@ -1707,19 +1735,49 @@ def build_source_command(source_channel, conf=None, runner=None):
     return build_streamlink_command(source_channel, conf, executable=executable)
 
 
+@functools.lru_cache(maxsize=8)
+def _ffmpeg_takes(ffmpeg_path, input_options, output_options):
+    """Whether this FFmpeg build takes the options (one tiny generated frame).
+
+    FFmpeg drops options between major versions and then exits at once, so a
+    recording would never start. Asking the binary also covers distribution and
+    git builds, whose version strings cannot be compared.
+    """
+    cmd = [
+        ffmpeg_path, '-nostdin', '-v', 'error', *input_options,
+        '-f', 'lavfi', '-i', 'color=s=16x16:r=5:d=0.2',
+        '-frames:v', '1', *output_options, '-f', 'null', '-',
+    ]
+    return subprocess.run(
+        cmd, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL, timeout=15, check=False,
+    ).returncode == 0
+
+
+def ffmpeg_accepts(ffmpeg_path, input_options=(), output_options=()):
+    """Cached answer of the binary; a check that did not finish is repeated next time."""
+    try:
+        return _ffmpeg_takes(ffmpeg_path, input_options, output_options)
+    except (OSError, subprocess.SubprocessError) as exc:
+        logger.warning("FFmpeg option check failed: %s", exc)
+        return False
+
+
 def build_ffmpeg_record_command(ffmpeg_path, temp_output_file, *, use_copy, filter_str=None, vaapi_device=None):
     """FFmpeg argument list for one recording (stdin = source stream).
 
     Copy mode remuxes into Matroska; otherwise the chat overlay ``filter_str``
     is burned in with libx264, or h264_vaapi when ``vaapi_device`` is set.
     """
+    # Input queue: an option up to FFmpeg 8, always on and output-only since 9.
+    queue = ('-thread_queue_size', '4096')
     cmd = [
         ffmpeg_path, '-y',
         '-nostdin',
         '-nostats',
         '-stats_period', '1',
         '-progress', 'pipe:1',
-        '-thread_queue_size', '4096',
+        *(queue if ffmpeg_accepts(ffmpeg_path, input_options=queue) else ()),
         '-probesize', '512k',
         '-analyzeduration', '5000000',
         '-rtbufsize', '512M',
@@ -1749,8 +1807,10 @@ def build_ffmpeg_record_command(ffmpeg_path, temp_output_file, *, use_copy, filt
         cmd += ['-c:v', 'h264_vaapi', '-qp', '26']
     else:
         cmd += ['-c:v', 'libx264', '-preset', ENC_PRESET, '-tune', 'zerolatency', '-crf', ENC_CRF]
+    # Constant frame rate: -fps_mode since FFmpeg 5.1; -vsync was removed later.
+    fps_mode = ('-fps_mode', 'cfr')
     return cmd + [
-        '-vsync', '1',
+        *(fps_mode if ffmpeg_accepts(ffmpeg_path, output_options=fps_mode) else ('-vsync', '1')),
         '-af', 'aresample=async=1:min_hard_comp=0.1:first_pts=0',
         '-pix_fmt', 'yuv420p', '-g', '60', '-keyint_min', '60',
         '-force_key_frames', f"expr:gte(t,n_forced*{LIVE_HLS_TIME})",
@@ -3101,7 +3161,7 @@ def remux_recording(file_path, reencode_audio=False):
         ]
         result = subprocess.run(cmd, capture_output=True, text=True, timeout=REMUX_TIMEOUT)
         if result.returncode == 0 and os.path.exists(tmp_path):
-            finalize_if_fragmented(tmp_path)
+            finalize_mp4(tmp_path)
             os.replace(tmp_path, final_path)
             if not replace_input and final_path != file_path:
                 try:
@@ -3212,7 +3272,8 @@ def record_stream(source_channel, chat_text_file, recordings_dir, runner=None, p
                 if is_live is False:
                     next_delay = policy.on_offline()
                     message = live_info.get("error") or "Channel is currently not live"
-                    clear_current_recording(recordings_dir, source_channel=source_channel)
+                    if rescue_interrupted_recording(recordings_dir, source_channel, RETRY_DELAY):
+                        clear_current_recording(recordings_dir, source_channel=source_channel)
                     save_recording_status(
                         recordings_dir,
                         {
@@ -3246,7 +3307,8 @@ def record_stream(source_channel, chat_text_file, recordings_dir, runner=None, p
                     stream_probe = probe_source_playable(source_channel, conf, runner=runner)
                 if not stream_probe.get("ok"):
                     message = stream_probe.get("error") or "No playable streams found"
-                    clear_current_recording(recordings_dir, source_channel=source_channel)
+                    if rescue_interrupted_recording(recordings_dir, source_channel, RETRY_DELAY):
+                        clear_current_recording(recordings_dir, source_channel=source_channel)
                     verdict, next_delay = policy.on_unplayable(is_live, keep_trying)
                     if verdict == STATE_STARTING:
                         save_recording_status(
@@ -3422,6 +3484,7 @@ def record_stream(source_channel, chat_text_file, recordings_dir, runner=None, p
                     stop_process(source_process)
                     raise
                 source_process.stdout.close()
+                rescue_interrupted_recording(recordings_dir, source_channel)
                 save_current_recording(
                     recordings_dir,
                     {
@@ -3546,13 +3609,17 @@ def record_stream(source_channel, chat_text_file, recordings_dir, runner=None, p
                         except Exception as exc:
                             logger.warning(f"Dashboard cache invalidation failed: {exc}")
                         short_recording = recording_too_short(recording_started_ts)
-                        if short_recording:
+                        if short_recording and not finalized_path.lower().endswith(".mkv"):
                             logger.info(
                                 "%s: Recording too short (%.0fs) — skipping remux.",
                                 source_channel,
                                 max(0.0, time.time() - float(recording_started_ts or 0)),
                             )
-                        if AUTO_REMUX and not short_recording:
+                        # The archive only lists MP4 files, so a copied MKV is
+                        # always remuxed, even with AUTO_REMUX off or when short.
+                        is_mkv = finalized_path.lower().endswith(".mkv")
+                        remux_needed = is_mkv or (AUTO_REMUX and not short_recording)
+                        if remux_needed:
                             if SYNC_REMUX:
                                 logger.info("Starting remux for A/V stabilization (sync)...")
                                 remux_recording(finalized_path, reencode_audio=REENCODE_AUDIO)
@@ -3574,9 +3641,9 @@ def record_stream(source_channel, chat_text_file, recordings_dir, runner=None, p
                         else:
                             if policy.upload_now(
                                 integrity_ok=integrity_ok,
-                                auto_remux=AUTO_REMUX,
+                                auto_remux=remux_needed,
                                 sync_remux=SYNC_REMUX,
-                                short_recording=short_recording,
+                                short_recording=short_recording and not is_mkv,
                             ):
                                 maybe_enqueue_storage_upload(finalized_path)
                         cleanup_duplicate_recordings(
@@ -3780,6 +3847,24 @@ def stop_channel_and_release_lock(recordings_dir, channel, proc, timeout=5):
             )
 
 
+def rescue_stopped_recordings(pending):
+    """Salvage what channels left behind that no longer record.
+
+    ``pending`` maps a source to its recordings folder. A worker that had to be
+    killed leaves a .part file; only a new recording of the same source would
+    pick it up, and a removed or live-only channel never starts one. Entries stay
+    until the file is no longer being written.
+    """
+    for channel, recordings_dir in list(pending.items()):
+        try:
+            if not rescue_interrupted_recording(recordings_dir, channel, RETRY_DELAY):
+                continue
+            clear_current_recording(recordings_dir, source_channel=channel)
+        except (OSError, sqlite3.Error) as exc:
+            logger.error("Interrupted recording of %s not saved: %s", channel, exc)
+        pending.pop(channel, None)
+
+
 def request_shutdown(signum=None, frame=None):
     global shutdown_requested
     shutdown_requested = True
@@ -3967,6 +4052,8 @@ if __name__ == "__main__":
 
     channel_procs = {}
     channel_modes = {}
+    channel_dirs = {}
+    pending_rescues = {}
 
     try:
         while True:
@@ -3990,6 +4077,11 @@ if __name__ == "__main__":
                     stop_channel_and_release_lock(recordings_dir, channel, proc)
                     channel_procs.pop(channel, None)
                     channel_modes.pop(channel, None)
+
+                if mode == "record":
+                    pending_rescues.pop(channel, None)  # the new recording does it itself
+                else:
+                    pending_rescues[channel] = recordings_dir
 
                 alive_count = sum(1 for p in channel_procs.values() if p and p.is_alive())
                 if alive_count >= MAX_CONCURRENT_RECORDINGS:
@@ -4021,6 +4113,7 @@ if __name__ == "__main__":
                     logger.warning(f"Could not write lock PID for channel {channel} after start.")
                 channel_procs[channel] = proc
                 channel_modes[channel] = mode
+                channel_dirs[channel] = recordings_dir
                 logger.info(f"Channel process started: {channel} (mode: {mode})")
 
             # Stop removed channels
@@ -4028,11 +4121,12 @@ if __name__ == "__main__":
                 if channel not in channels:
                     proc = channel_procs.pop(channel)
                     channel_modes.pop(channel, None)
-                    conf = get_source_config(channel)
-                    archive_channel = conf.get("archive_name") or channel
-                    recordings_dir = os.path.join(RECORDINGS_BASE_DIR, archive_channel)
+                    # The channel is gone from the database, and its archive name with it.
+                    recordings_dir = channel_dirs.pop(channel)
                     stop_channel_and_release_lock(recordings_dir, channel, proc)
+                    pending_rescues[channel] = recordings_dir
                     logger.info(f"Channel process stopped: {channel}")
+            rescue_stopped_recordings(pending_rescues)
             time.sleep(5)
     except KeyboardInterrupt:
         logger.info("Recorder stopped by user")

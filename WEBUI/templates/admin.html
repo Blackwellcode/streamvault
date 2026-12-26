@@ -562,13 +562,18 @@
                       <td>{{ log.username }}</td>
                       <td class="{{ 'success' if log.success else 'fail' }}">{{ _('Success') if log.success else _('Failed') }}</td>
                       <td>
-                        {% if log.ip not in bans %}
-                        <form method="post" action="{{ url_for('admin_ban_ip', ip=log.ip) }}" style="margin:0;">
+                        {% set ban_key = log.ip if log.ip in bans else login_rate_key(log.ip) %}
+                        {% if ban_key not in bans %}
+                        <form method="post" action="{{ url_for('admin_ban_ip', ip=log.ip) }}" data-confirm="{{ _('Ban %(ip)s permanently? Nobody can sign in from this address any more.', ip=log.ip) }}" data-confirm-ok="{{ _('Ban') }}" data-confirm-danger style="margin:0;">
                           <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
                           <button type="submit" title="{{ _('Ban IP') }}">{{ _('Ban') }}</button>
                         </form>
                         {% else %}
                         <span style="color:var(--danger); font-size:12px;">{{ _('Banned') }}</span>
+                        <form method="post" action="{{ url_for('admin_unban', ip=ban_key) }}" style="margin:0;">
+                          <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                          <button type="submit">{{ _('Unban') }}</button>
+                        </form>
                         {% endif %}
                       </td>
                     </tr>

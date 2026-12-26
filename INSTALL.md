@@ -32,7 +32,7 @@ sudo ./install.sh
 - Generates cryptographically secure secrets in `/etc/streamvault/env`.
 - Deploys and enables systemd daemons (`streamvault-webui.service`, `streamvault-recorder.service`, `streamvault-worker.service`, `streamvault-livebot.service`).
 - Configures Nginx with `X-Accel-Redirect` byte-range media offloading.
-- **Registers the global Linux management command** `/usr/local/bin/streamvault`:
+- **Registers the global Linux management command** `/usr/local/bin/streamvault` (a root-owned copy; `streamvault update` renews it):
 
 ```bash
 streamvault status       # Check daemons and live health

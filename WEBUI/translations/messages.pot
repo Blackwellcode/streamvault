@@ -8,14 +8,14 @@ msgid ""
 msgstr ""
 "Project-Id-Version: PROJECT VERSION\n"
 "Report-Msgid-Bugs-To: EMAIL@ADDRESS\n"
-"POT-Creation-Date: 2026-12-24 13:28+0100\n"
+"POT-Creation-Date: 2026-12-26 18:58+0100\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language-Team: LANGUAGE <LL@li.org>\n"
 "MIME-Version: 1.0\n"
 "Content-Type: text/plain; charset=utf-8\n"
 "Content-Transfer-Encoding: 8bit\n"
-"Generated-By: Babel 2.18.0\n"
+"Generated-By: Babel 2.19.0\n"
 
 #, python-format
 msgid "%(channel)s added (%(mode)s)."
@@ -89,6 +89,14 @@ msgstr ""
 
 #, python-format
 msgid "%(field)s is missing."
+msgstr ""
+
+#, python-format
+msgid "%(ip)s is banned."
+msgstr ""
+
+#, python-format
+msgid "%(ip)s is no longer banned."
 msgstr ""
 
 #, python-format
@@ -525,6 +533,10 @@ msgstr ""
 msgid "Ban"
 msgstr ""
 
+#, python-format
+msgid "Ban %(ip)s permanently? Nobody can sign in from this address any more."
+msgstr ""
+
 msgid "Ban IP"
 msgstr ""
 
@@ -810,6 +822,9 @@ msgid "Copy"
 msgstr ""
 
 msgid "Copy link"
+msgstr ""
+
+msgid "Copy this link:"
 msgstr ""
 
 msgid "Could not create clip."
@@ -3195,6 +3210,9 @@ msgstr ""
 msgid "Type"
 msgstr ""
 
+msgid "Unban"
+msgstr ""
+
 msgid "Unchanged."
 msgstr ""
 
@@ -3457,6 +3475,9 @@ msgid "Yesterday, %(time)s"
 msgstr ""
 
 msgid "You can agree now."
+msgstr ""
+
+msgid "You cannot ban your own IP address."
 msgstr ""
 
 msgid "You cannot deactivate your own administrator account."

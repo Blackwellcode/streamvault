@@ -242,6 +242,77 @@ class InstallerStaticTests(unittest.TestCase):
                 self.fail(f"git as root: {stripped}")
         self.assertIn('runuser -u "${SERVICE_USER}" -- git -C "${APP_DIR}" pull --ff-only', self.text)
 
+    def test_root_never_runs_files_of_the_service_user(self):
+        """The command and its helper are root-owned copies, not links into the app tree."""
+        self.assertNotRegex(self.text, r"ln -s\S* .*bin/streamvault")
+        self.assertNotRegex(self.text, r'(?m)^\s*(source|\.) "\$\{APP_DIR\}')
+        self.assertIn('install -o root -g root -m 755 "${ROOT_SOURCE}/bin/streamvault" /usr/local/bin/streamvault',
+                      self.text)
+        command = (ROOT / "bin" / "streamvault").read_text(encoding="utf-8")
+        # Neither the files nor the branch name may come from the service user's repository.
+        self.assertRegex(command, r"(?m)^    refresh_cli$")
+        downloads = re.findall(r'"\$RAW_URL/([^"]+)"', command)
+        self.assertEqual(downloads, ["main/bin/streamvault", "main/scripts/recording-guard.sh"])
+        self.assertNotRegex(command, r'install .*"\$\{?APP_DIR')
+
+    @unittest.skipUnless(BASH, "needs bash")
+    def test_programs_of_the_service_user_leave_the_terminal_of_root(self):
+        for name in ("install.sh", "bin/streamvault"):
+            text = (ROOT / name).read_text(encoding="utf-8")
+            function = re.search(r"(?m)^runuser\(\) \{.*\}$", text)
+            with self.subTest(script=name):
+                self.assertIsNotNone(function)
+                # "command runuser" is replaced by a printer of its arguments.
+                script = ("command() { printf '<%s>' \"$@\"; }\n" + function.group(0)
+                          + "\nrunuser -u sv -- git -C '/a b' pull")
+                result = subprocess.run([BASH, "-c", script], capture_output=True, text=True, timeout=60)
+                self.assertEqual(result.stdout,
+                                 "<runuser><-u><sv><--><setsid><-w><git><-C></a b><pull>", result.stderr)
+        vps = (ROOT / "scripts" / "streamvault_vps.sh").read_text(encoding="utf-8")
+        for line in re.findall(r"(?m)^as_\w+\(\).*$", vps):
+            self.assertIn("-- setsid -w ", line)
+
+    @unittest.skipUnless(BASH and shutil.which("cmp"), "needs bash and cmp")
+    def test_a_deploy_names_an_outdated_command(self):
+        vps = (ROOT / "scripts" / "streamvault_vps.sh").as_posix()
+        with tempfile.TemporaryDirectory() as tmp:
+            app = Path(tmp) / "app"
+            (app / "bin").mkdir(parents=True)
+            (app / "scripts").mkdir()
+            (app / "bin" / "streamvault").write_text("new", encoding="utf-8")
+            (app / "scripts" / "recording-guard.sh").write_text("new", encoding="utf-8")
+            cli, guard = Path(tmp) / "streamvault", Path(tmp) / "recording-guard.sh"
+            for command, helper, warned in ((None, None, False), ("new", None, True), ("new", "new", False),
+                                            ("old", "new", True), ("new", "old", True)):
+                for path, content in ((cli, command), (guard, helper)):
+                    if content is not None:
+                        path.write_text(content, encoding="utf-8")
+                script = (f'source "{vps}"; APP_DIR="{app.as_posix()}"; '
+                          f'check_cli "{cli.as_posix()}" "{guard.as_posix()}"')
+                result = subprocess.run([BASH, "-c", script], capture_output=True, text=True, timeout=60)
+                with self.subTest(command=command, helper=helper):
+                    self.assertEqual(result.returncode, 0, result.stderr)
+                    self.assertEqual("install.sh" in result.stdout, warned)
+
+    def test_the_installed_tree_is_not_a_source(self):
+        """It belongs to the service user; root would install its scripts from there."""
+        guard = self.text.index('"$(readlink -f "${SCRIPT_DIR}")/" == "$(readlink -m "${APP_DIR}")"/*')
+        self.assertLess(guard, self.text.index('ROOT_SOURCE="${SCRIPT_DIR}"'))
+        self.assertLess(guard, self.text.index("[1/8]"))
+
+    def test_every_variable_is_set(self):
+        """With "set -u" one forgotten assignment aborts half-way through an installation."""
+        shell = {"BASH_SOURCE", "EUID", "HOME", "HOSTNAME", "PATH", "PWD", "UID", "USER", "SUDO_USER"}
+        for name in ("install.sh", "bin/streamvault"):
+            text = re.sub(r"(?m)^\s*#.*$", "", (ROOT / name).read_text(encoding="utf-8"))
+            text = re.sub(r"\\\$", "", text)
+            used = set(re.findall(r"\$\{?([A-Z][A-Z0-9_]+)(?![A-Z0-9_]|:-|:\+|-)", text))
+            known = set(re.findall(r"\b([A-Z][A-Z0-9_]+)\+?=", text))
+            known |= set(re.findall(r"\bfor ([A-Z][A-Z0-9_]+) in\b", text))
+            known |= set(re.findall(r"\bread [^\n;|]*?\b([A-Z][A-Z0-9_]+)\b", text))
+            with self.subTest(script=name):
+                self.assertEqual(used - known - shell, set())
+
     def test_initial_password_is_not_printed(self):
         self.assertNotIn("Password: ${INITIAL_PASS}", self.text)
 

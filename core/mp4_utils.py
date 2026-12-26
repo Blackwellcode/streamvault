@@ -124,6 +124,85 @@ def finalize_if_fragmented(file_path):
         finalize_browser_mp4(file_path)
 
 
+def _child_boxes(data, start, end):
+    """Yield (type, content start, end) for the boxes in data[start:end]."""
+    while start + 8 <= end:
+        size = int.from_bytes(data[start:start + 4], "big")
+        header = 8
+        if size == 1:
+            size = int.from_bytes(data[start + 8:start + 16], "big")
+            header = 16
+        elif size == 0:
+            size = end - start
+        if size < header or start + size > end:
+            return
+        yield bytes(data[start + 4:start + 8]), start + header, start + size
+        start += size
+
+
+def _aac_config_offsets(moov):
+    """Positions of the AAC AudioSpecificConfig of every audio track in a moov box."""
+    # Content of these boxes starts with fixed fields before the first child.
+    skip = {b"stsd": 8, b"mp4a": 28}
+    todo = [(8, len(moov))]
+    while todo:
+        for kind, start, end in _child_boxes(moov, *todo.pop()):
+            if kind in (b"trak", b"mdia", b"minf", b"stbl", b"stsd", b"mp4a"):
+                todo.append((start + skip.get(kind, 0), end))
+            elif kind == b"esds":
+                position = start + 4
+                while position + 2 <= end:
+                    tag = moov[position]
+                    position += 1
+                    length = 0
+                    while position < end:
+                        byte = moov[position]
+                        position += 1
+                        length = (length << 7) | (byte & 0x7F)
+                        if not byte & 0x80:
+                            break
+                    if tag == 0x03:
+                        position += 3
+                    elif tag == 0x04:
+                        if position >= end or moov[position] != 0x40:  # not MPEG-4 audio
+                            break
+                        position += 13
+                    elif tag == 0x05:
+                        if length >= 2 and position + 2 <= end:
+                            yield position
+                        break
+                    else:
+                        position += length
+
+
+def correct_aac_profile(file_path):
+    """Declare AAC-LC where a stream wrongly announced AAC-LTP; True when changed.
+
+    Some Twitch encoders label plain AAC-LC as LTP. A stream copy keeps that
+    label, and Android refuses to play the file. Nobody broadcasts real LTP.
+    """
+    headers = [atom for atom in top_level_atom_types(file_path) if atom["type"] == "moov"]
+    fd = os.open(file_path, os.O_RDWR | getattr(os, "O_BINARY", 0))
+    try:
+        changed = False
+        for atom in headers:
+            position = atom["position"]
+            moov = _pread(fd, atom["size"], position)
+            for offset in _aac_config_offsets(moov):
+                if moov[offset] >> 3 == 4:  # audio object type: LTP
+                    _pwrite(fd, bytes([(2 << 3) | (moov[offset] & 7)]), position + offset)
+                    changed = True
+        return changed
+    finally:
+        os.close(fd)
+
+
+def finalize_mp4(file_path):
+    """Everything a copied MP4 needs before players get it."""
+    finalize_if_fragmented(file_path)
+    correct_aac_profile(file_path)
+
+
 def _parse_sidx(sidx):
     if len(sidx) < 40 or sidx[4:8] != b"sidx":
         raise ValueError("Invalid sidx atom")

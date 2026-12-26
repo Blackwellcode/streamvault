@@ -8,7 +8,7 @@ plugins {
 
 group = "io.github.blackwellcode.streamvault"
 // Release builds pass the version of the Git tag: -PappVersion=1.2.3
-version = providers.gradleProperty("appVersion").getOrElse("0.4.1")
+version = providers.gradleProperty("appVersion").getOrElse("0.4.2")
 
 kotlin {
     jvmToolchain(21)
@@ -93,4 +93,8 @@ compose.desktop {
 tasks.withType<Test> {
     // Without a screen: tests must not open windows or browser tabs.
     systemProperty("java.awt.headless", "true")
+    // Keep logs and data out of the installed app's folder; only the opt-in live tests need its sign-in.
+    if (System.getenv("STREAMVAULT_LIVE") != "1") {
+        environment("LOCALAPPDATA", layout.buildDirectory.dir("test-localappdata").get().asFile.path)
+    }
 }

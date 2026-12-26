@@ -34,6 +34,7 @@ from concurrent.futures import ThreadPoolExecutor, as_completed
 from datetime import datetime, timedelta
 from functools import wraps
 
+import requests
 import yt_dlp
 from flask import (
     Blueprint,
@@ -57,6 +58,7 @@ from flask import (
     url_for,
 )
 from flask_limiter import Limiter
+from itsdangerous import BadSignature, URLSafeTimedSerializer
 from markupsafe import Markup, escape
 from werkzeug.routing import BuildError
 from werkzeug.security import check_password_hash, generate_password_hash
@@ -89,7 +91,7 @@ from core import user_traffic
 from core import vod_watch_slots
 from core.mp4_utils import (
     BROWSER_MP4_MOVFLAGS,
-    finalize_if_fragmented,
+    finalize_mp4,
     is_archive_mp4_filename,
     is_fragmented_mp4,
 )
@@ -228,12 +230,13 @@ TWITCH_BADGE_LIBRARY_TTL_SEC = int(os.environ.get("TWITCH_BADGE_LIBRARY_TTL_SEC"
 TWITCH_BADGE_PUBLIC_FALLBACK = os.environ.get("TWITCH_BADGE_PUBLIC_FALLBACK", "true").lower() in ("1", "true", "yes", "on")
 TWITCH_BADGE_DOWNLOAD_TIMEOUT_SEC = float(os.environ.get("TWITCH_BADGE_DOWNLOAD_TIMEOUT_SEC", "8"))
 TWITCH_BADGE_IMAGE_MAX_BYTES = int(os.environ.get("TWITCH_BADGE_IMAGE_MAX_BYTES", "262144"))
-TWITCH_BADGE_SYNC_WORKERS = int(os.environ.get("TWITCH_BADGE_SYNC_WORKERS", "12"))
+TWITCH_BADGE_SYNC_WORKERS = int(os.environ.get("TWITCH_BADGE_SYNC_WORKERS", "4"))
 TWITCH_BADGE_AUTO_SYNC = os.environ.get("TWITCH_BADGE_AUTO_SYNC", "true").lower() in ("1", "true", "yes", "on")
 TWITCH_BADGE_CACHE_DIR = os.path.join(config.META_DIR, "twitch_badges")
 TWITCH_BADGE_ASSET_DIR = os.path.join(TWITCH_BADGE_CACHE_DIR, "assets")
 TWITCH_BADGE_GLOBAL_KEY = "global"
 _TWITCH_BADGE_SYNC_LOCK = threading.Lock()
+_TWITCH_BADGE_HTTP = threading.local()
 _TWITCH_BADGE_SYNC_STATE = {"running": False, "last": None, "error": ""}
 DEFAULT_THEME = "vault"
 THEME_OPTIONS = [
@@ -838,6 +841,23 @@ def delete_user(username):
     database.delete_user(username)
 
 
+def _follow_own_rename(new_name):
+    """Keep the admin signed in who renamed the own account (stored as a new row)."""
+    row = database.get_user(new_name) or {}
+    session["username"] = new_name
+    session["login_time"] = time.time()
+    session[SESSION_VERSION_KEY] = str(row.get("session_version") or "")
+
+
+def _password_input(value):
+    """A submitted password, unchanged: the login compares it with every space.
+
+    Only blanks count as "not filled in".
+    """
+    text = str(value or "")
+    return text if text.strip() else ""
+
+
 def failed_action(response):
     """Mark a redirect whose message reports a failure; the apps answer ``ok: false``."""
     g.action_failed = True
@@ -1007,6 +1027,14 @@ def _session_version_of(sess):
     return value if isinstance(value, str) else ""
 
 
+def _session_predates_account(sess, user_row):
+    """True for a cookie of a deleted account whose name was given to a new one."""
+    login_time, created_at = sess.get("login_time"), user_row.get("created_at")
+    if not isinstance(login_time, (int, float)) or not isinstance(created_at, (int, float)):
+        return False
+    return login_time < created_at
+
+
 def translated_error(exc):
     """User-facing text for a ValueError; core.database group errors carry a msgid."""
     if isinstance(exc, database.GroupError):
@@ -1058,7 +1086,7 @@ def _get_current_user_context() -> dict | None:
     # Server-side revocation: logout and password changes bump the version.
     if not secrets.compare_digest(
         _session_version_of(session), str(user_row.get("session_version") or "")
-    ):
+    ) or _session_predates_account(session, user_row):
         g._user_context = None
         return None
 
@@ -2690,6 +2718,21 @@ def find_local_twitch_badge_url(set_id, badge_id, scale):
             return local_twitch_badge_url(set_id, badge_id, filename)
     return ""
 
+def twitch_badge_http_session():
+    """One kept-alive connection per thread.
+
+    The first sync loads thousands of small images. One new connection for each
+    exhausted the connection table of home routers and carrier-grade NAT, and
+    the recorder could no longer reach Twitch.
+    """
+    current = getattr(_TWITCH_BADGE_HTTP, "session", None)
+    if current is None:
+        current = requests.Session()
+        current.headers["User-Agent"] = "Mozilla/5.0 (Windows NT 10.0; Win64; x64)"
+        _TWITCH_BADGE_HTTP.session = current
+    return current
+
+
 def download_twitch_badge_image(url, set_id, badge_id, scale):
     if not is_twitch_badge_image_url(url):
         return ""
@@ -2697,14 +2740,14 @@ def download_twitch_badge_image(url, set_id, badge_id, scale):
     if existing:
         return existing
     try:
-        req = urllib.request.Request(
-            url,
-            headers={"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64)"},
-            method="GET",
-        )
-        with urllib.request.urlopen(req, timeout=TWITCH_BADGE_DOWNLOAD_TIMEOUT_SEC) as resp:
+        payload = b""
+        with twitch_badge_http_session().get(url, timeout=TWITCH_BADGE_DOWNLOAD_TIMEOUT_SEC, stream=True) as resp:
+            resp.raise_for_status()
             content_type = str(resp.headers.get("Content-Type", "") or "").split(";")[0].strip().lower()
-            payload = resp.read(TWITCH_BADGE_IMAGE_MAX_BYTES + 1)
+            for chunk in resp.iter_content(65536):
+                payload += chunk
+                if len(payload) > TWITCH_BADGE_IMAGE_MAX_BYTES:
+                    break
         if len(payload) > TWITCH_BADGE_IMAGE_MAX_BYTES or not payload:
             return ""
         ext = sniff_twitch_badge_image_ext(content_type, payload)
@@ -2721,7 +2764,7 @@ def download_twitch_badge_image(url, set_id, badge_id, scale):
             os.fsync(handle.fileno())
         os.replace(tmp_path, final_path)
         return local_twitch_badge_url(set_id, badge_id, filename)
-    except Exception as exc:
+    except (requests.RequestException, OSError) as exc:
         logging.info("Twitch badge image download failed: %s", exc)
     return ""
 
@@ -3129,24 +3172,24 @@ def get_twitch_badge_assets(streamer):
 
 
 def update_profiles_background(channels_to_update):
-    profiles = load_profiles()
-    changed = False
+    fetched = {}
     for channel in channels_to_update:
         url, banner = get_twitch_profile_and_banner(channel)
         if url or banner:
-            current_entry = dict(profiles.get(channel) or {})
+            entry = {"ts": int(time.time())}
             if url:
-                current_entry["url"] = url
+                entry["url"] = url
             if banner:
-                current_entry["banner_url"] = banner
-            current_entry["ts"] = int(time.time())
-            profiles[channel] = current_entry
-            changed = True
+                entry["banner_url"] = banner
+            fetched[channel] = entry
         time.sleep(0.5)
-    
-    if changed:
+
+    if fetched:
+        # Fetching takes a while. Merge only the fetched fields into the current
+        # state, or a visibility changed meanwhile would be undone.
         current = load_profiles()
-        current.update(profiles)
+        for channel, entry in fetched.items():
+            current[channel] = {**(current.get(channel) or {}), **entry}
         save_profiles(current)
 
 def add_history_entry(streamer, filename):
@@ -3292,7 +3335,11 @@ def is_safe_next(target):
 
 @_changes_shares
 def create_share(streamer, filename, route, max_views=None):
-    """Create a public share. Optional max_views; revoke anytime via revoke_share(token)."""
+    """Create a public share. Optional max_views; revoke anytime via revoke_share(token).
+
+    max_views counts page views, not people: the media address handed out with a
+    counted view works for SHARE_VIEW_GRACE_SEC, also when it is passed on.
+    """
     if not public_shares_enabled():
         raise RuntimeError("Public shares are disabled")
     shares = load_shares()
@@ -3318,8 +3365,48 @@ def remove_shares_for(streamer, filename, route):
         save_shares(updated)
 
 
+# How long the media of a counted page view stays reachable: long enough to watch
+# a recording to its end, also after the last allowed view.
+SHARE_VIEW_GRACE_SEC = 12 * 3600
+
+
+def _share_view_signer():
+    return URLSafeTimedSerializer(app.secret_key, salt="public-share-view")
+
+
+def share_view_pass(token):
+    """Signed proof that this visitor's page view was counted (for the media URLs)."""
+    return _share_view_signer().dumps(token)
+
+
+def _share_view_pass_valid(token, view_pass):
+    try:
+        return _share_view_signer().loads(view_pass or "", max_age=SHARE_VIEW_GRACE_SEC) == token
+    except BadSignature:  # includes SignatureExpired
+        return False
+
+
+def share_media_target(token, view_pass):
+    """Target of a share for its media and download URLs; does not count a view.
+
+    A player sends many requests per view. A share with a view limit therefore
+    needs the pass that its page handed out when the view was counted.
+    """
+    info = load_shares().get(token)
+    if not isinstance(info, dict):
+        return None
+    ttl = share_ttl_seconds()
+    created_at = info.get("created_at")
+    if ttl > 0 and isinstance(created_at, (int, float)) and created_at > 0 and time.time() - created_at > ttl:
+        return None
+    if info.get("max_views") and not _share_view_pass_valid(token, view_pass):
+        return None
+    return info.get("streamer"), info.get("filename"), info.get("route")
+
+
 @_changes_shares
 def resolve_share(token):
+    """Target of a share; counts one view when the share has a view limit."""
     shares = load_shares()
     info = shares.get(token)
     if not info:
@@ -3346,10 +3433,14 @@ def resolve_share(token):
         except (TypeError, ValueError):
             views = 0
         if views >= max_views:
-            shares.pop(token, None)
-            save_shares(shares)
+            # The last viewers may still be watching.
+            last_view_at = info.get("last_view_at")
+            if not isinstance(last_view_at, (int, float)) or time.time() - last_view_at > SHARE_VIEW_GRACE_SEC:
+                shares.pop(token, None)
+                save_shares(shares)
             return None
         info["views"] = views + 1
+        info["last_view_at"] = time.time()
         shares[token] = info
         save_shares(shares)
     streamer = info.get("streamer")
@@ -3651,7 +3742,7 @@ def remux_media_file(file_path, reencode_audio=False):
             if os.path.exists(tmp_path):
                 os.remove(tmp_path)
             return False, err
-        finalize_if_fragmented(tmp_path)
+        finalize_mp4(tmp_path)
         os.replace(tmp_path, file_path)
         return True, "Remux completed"
     except subprocess.TimeoutExpired:
@@ -3701,7 +3792,7 @@ def resolve_thumb_paths(streamer, filename, slugs=None):
     if not base:
         return primary_dir, primary_path, primary_lock
     if slugs is None:
-        slugs = related_archive_slugs(streamer)
+        slugs = readable_archive_slugs(streamer)
     for slug in slugs:
         thumb_dir = safe_join(config.THUMB_ROOT, slug)
         if not thumb_dir:
@@ -4120,6 +4211,8 @@ def bust_media_cache():
     except OSError:
         pass
     _MEDIA_TOKEN_CACHE["ts"] = 0.0
+    # Otherwise every process would keep serving the shared list for its lifetime.
+    SHARED_CACHE.delete("streamers_list")
 
 
 def _media_cache_token():
@@ -4167,11 +4260,46 @@ def streamer_visibility(streamer):
     return "members"
 
 
+def _is_unused_internal_name(name):
+    """True for a folder name like "files" or "data" that no channel records into."""
+    if not config.is_reserved_archive_name(name):
+        return False
+    archive = str(name or "").strip().lower()
+    return not any(str(conf.get("archive_name") or conf.get("name") or "").strip().lower() == archive
+                   for conf in database.channels_for_archive(archive))
+
+
+def readable_archive_slugs(streamer):
+    """Folder names to look for the files of a channel, its own archive first.
+
+    The access check covers the archive itself. Its other spellings must not lead
+    into an internal folder: "files_" would otherwise open "files".
+    """
+    primary = archive_name_for(streamer)
+    names = [primary] if primary else []
+    for name in (streamer, *related_archive_slugs(streamer)):
+        if name and name not in names and not _is_unused_internal_name(name):
+            names.append(name)
+    return names
+
+
+def _is_internal_folder(streamer):
+    """True when the name leads to an internal folder instead of a channel."""
+    try:
+        return _is_unused_internal_name(archive_name_for(streamer))
+    except database.DB_ACCESS_ERRORS as exc:
+        _warn_rate_limited("can_view_streamer:internal",
+                          "Access check for %s refused (database error): %s", streamer, exc)
+        return True
+
+
 def can_view_streamer(streamer):
     if not streamer:
         return False
     if current_user_is_admin():
         return True
+    if _is_internal_folder(streamer):
+        return False
 
     from core import tube_auth
     role = current_user_role()
@@ -4229,12 +4357,6 @@ def can_view_streamer(streamer):
         if streamer_visibility(streamer) == "admin":
             return current_user_is_admin()
         return True
-
-    from core import tube_auth
-    role = current_user_role()
-    if tube_auth.is_member(role):
-        related = related_archive_slugs(streamer)
-        return tube_auth.streamer_allowed_for_member(streamer, related, role=role)
 
     return False
 
@@ -5543,6 +5665,22 @@ def streamer_archive_stats(streamer):
 _VOD_LIST_CACHE = {} # {streamer: {ts: time, items: []}}
 VOD_CACHE_TTL = 180  # seconds
 
+def _media_file_names(streamer):
+    """Names of all finished videos. Cheap: reads the directories without a stat per file."""
+    safe_dir = streamer_dir(streamer)
+    names = set()
+    if not safe_dir:
+        return names
+    for folder in (safe_dir, os.path.join(safe_dir, CLIP_SUBDIR)):
+        try:
+            names.update((folder, name) for name in os.listdir(folder) if is_archive_mp4_filename(name))
+        except FileNotFoundError:
+            continue
+        except OSError as exc:
+            logging.warning("Video folder %s is not readable: %s", folder, exc)
+    return names
+
+
 def list_vods(
     streamer,
     q=None,
@@ -5555,7 +5693,8 @@ def list_vods(
     platform=None,
 ):
     now = time.time()
-    token = _media_cache_token()
+    # Recorder, worker and other web processes add files without telling this one.
+    token = (_media_cache_token(), _media_file_names(streamer))
     cached = _VOD_LIST_CACHE.get(streamer)
     if cached and (now - cached["ts"] < VOD_CACHE_TTL) and cached.get("token") == token:
         items = list(cached["items"])
@@ -5630,8 +5769,10 @@ def list_vods(
     
     page_items = items[start:end]
     try:
-        archive_slugs = related_archive_slugs(streamer)
-    except Exception:
+        archive_slugs = readable_archive_slugs(streamer)
+    except database.DB_ACCESS_ERRORS as exc:
+        _warn_rate_limited("list_vods:aliases",
+                          "Thumbnails of %s without archive aliases (database error): %s", streamer, exc)
         archive_slugs = []
 
     for item in page_items:
@@ -5694,23 +5835,15 @@ def resolve_media_path(streamer, filename, route):
         return None
     if route == "file":
         return resolve_resource_file_path(filename)
-    candidates = []
     arch = archive_name_for(streamer)
-    if arch:
-        candidates.append(arch)
-    if streamer:
-        candidates.append(streamer)
+    candidates = [arch] if arch else []
     try:
-        candidates.extend(related_archive_slugs(streamer))
+        candidates = readable_archive_slugs(streamer)
     except database.DB_ACCESS_ERRORS as exc:
         _warn_rate_limited("resolve_media_path:aliases",
                           "Media lookup for %s without archive aliases (database error): %s", streamer, exc)
-    seen = set()
     files_dir = getattr(config, "FILES_DIR", None) or os.path.join(BASE_DIR, "files")
     for cand in candidates:
-        if not cand or cand in seen:
-            continue
-        seen.add(cand)
         for root in (BASE_DIR, files_dir):
             safe_dir = safe_join(root, cand)
             if not safe_dir or not os.path.isdir(safe_dir):
@@ -7378,6 +7511,8 @@ def csrf_protect():
                     return jsonify({"ok": False, "error": "Account deactivated or session invalid"}), 401
                 return redirect(url_for("login", next=request.path if request.method == "GET" else None))
 
+    # A cleared session goes on as an anonymous visitor (sign-in, sign-out, static files).
+    if session.get("logged_in"):
         now = time.time()
         login_time = session.get("login_time")
         last_active = session.get("last_active", login_time)
@@ -7394,6 +7529,7 @@ def csrf_protect():
                     return jsonify({"ok": False, "error": "Session expired"}), 401
                 return redirect(url_for("login", next=request.path if request.method == "GET" else None))
 
+    if session.get("logged_in"):
         session.permanent = True
         session["username"] = ctx["username"]
         session["user_role"] = ctx["role"]
@@ -7741,7 +7877,8 @@ def admin_view():
         return render_template_string(
             ADMIN_TEMPLATE, 
             logs=logs, 
-            bans=load_bans(), 
+            bans=load_bans(),
+            login_rate_key=login_rate_key,
             users=users,
             pending_users=pending_users,
             env_user=config.VOD_USER,
@@ -8118,17 +8255,26 @@ def admin_storage_object_forget(object_id):
         return _storage_redirect(error=_storage_error(exc))
 
 
-@admin_bp.route("/admin/unban/<ip>", methods=["POST"])
+def _admin_ban(ip):
+    """Ban an address for good, but never the network of the admin who asks."""
+    own = get_client_ip()
+    if ip in (own, login_rate_key(own)) or login_rate_key(ip) == login_rate_key(own):
+        return redirect(url_for("admin_view", error=gettext("You cannot ban your own IP address.")))
+    ban_ip(ip, ttl_sec=0)
+    return redirect(url_for("admin_view", msg=gettext("%(ip)s is banned.", ip=ip)))
+
+
+# path: automatic IPv6 bans cover a whole network, e.g. 2001:db8::/64.
+@admin_bp.route("/admin/unban/<path:ip>", methods=["POST"])
 @admin_required
 def admin_unban(ip):
     unban_ip(ip)
-    return redirect(url_for("admin_view"))
+    return redirect(url_for("admin_view", msg=gettext("%(ip)s is no longer banned.", ip=ip)))
 
-@admin_bp.route("/admin/ban/<ip>", methods=["POST"])
+@admin_bp.route("/admin/ban/<path:ip>", methods=["POST"])
 @admin_required
 def admin_ban_ip(ip):
-    ban_ip(ip, ttl_sec=0)  # permanent admin ban
-    return redirect(url_for("admin_view"))
+    return _admin_ban(ip)
 
 @admin_bp.route("/admin/remux_all", methods=["POST"])
 @admin_required
@@ -8184,7 +8330,7 @@ def chat_tracker():
 def admin_ban_manual():
     ip = request.form.get("ban_ip", "").strip()
     if ip:
-        ban_ip(ip, ttl_sec=0)  # permanent admin ban
+        return _admin_ban(ip)
     return redirect(url_for("admin_view"))
 
 @users_bp.route("/admin/users/add", methods=["POST"])
@@ -8195,7 +8341,7 @@ def admin_user_add():
     from core import tube_auth
 
     username = request.form.get("new_user", "").strip()
-    password = request.form.get("new_pass", "").strip()
+    password = _password_input(request.form.get("new_pass"))
     role = request.form.get("role", "viewer")
 
     VALID_USERNAME = tube_auth.USERNAME_RE
@@ -8240,7 +8386,7 @@ def admin_user_add():
 def admin_user_update(username):
     """Update user with validation and protection for config admin."""
     new_name = request.form.get("new_name", "").strip()
-    new_pass = request.form.get("new_pass", "").strip()
+    new_pass = _password_input(request.form.get("new_pass"))
     role = request.form.get("role", "viewer")
     active = True if request.form.get("active") else False
     
@@ -8307,6 +8453,8 @@ def admin_user_update(username):
         database.rename_app_data(username, new_name)
         rename_user_settings(username, new_name)
         logging.info(f"User renamed: {username} -> {new_name} by {session.get('username')}")
+        if username.lower() == (session.get("username") or "").lower():
+            _follow_own_rename(new_name)
     else:
         # Update existing
         save_user(username, pw_hash, active=active, role=role, group_id=group_id)
@@ -8426,7 +8574,7 @@ def api_admin_user_create():
 
     data = request.get_json(silent=True) or request.form.to_dict()
     username = str(data.get("username") or "").strip()
-    password = str(data.get("password") or "").strip()
+    password = _password_input(data.get("password"))
     email = str(data.get("email") or "").strip()
     group_id = data.get("group_id")
     active = bool(data.get("active", True))
@@ -8493,7 +8641,7 @@ def api_admin_user_update(username):
     new_name = str(data.get("new_name") or username).strip()
     email = str(data.get("email") if "email" in data else (user.get("email") or "")).strip()
     active = bool(data.get("active", user.get("active", True)))
-    new_pass = str(data.get("password") or "").strip()
+    new_pass = _password_input(data.get("password"))
     group_id = data.get("group_id")
 
     if is_self:
@@ -8509,7 +8657,10 @@ def api_admin_user_update(username):
                 return jsonify({"ok": False, "error": gettext("The selected group does not exist.")}), 400
             if is_self and not bool(group.get("permissions", {}).get("can_manage_users")):
                 return jsonify({"ok": False, "error": gettext("You cannot move yourself into a group without user management permissions.")}), 400
-            role = "admin" if group.get("permissions", {}).get("can_manage_users") else "viewer"
+            if group.get("permissions", {}).get("can_manage_users"):
+                role = "admin"
+            elif role == "admin":
+                role = "viewer"  # any other role (member, live_only) keeps its limits
         except (TypeError, ValueError):
             return jsonify({"ok": False, "error": gettext("Invalid group ID.")}), 400
 
@@ -8552,6 +8703,8 @@ def api_admin_user_update(username):
         )
         database.rename_app_data(username, new_name)
         rename_user_settings(username, new_name)
+        if is_self:
+            _follow_own_rename(new_name)
         username = new_name
 
     logging.info(f"API: User updated: {username} by {session.get('username')}")
@@ -8584,8 +8737,8 @@ def api_admin_user_delete(username):
 @limiter.limit("10 per hour")
 def api_user_change_password():
     data = request.get_json(silent=True) or request.form.to_dict()
-    current_pass = str(data.get("current_password") or "").strip()
-    new_pass = str(data.get("new_password") or "").strip()
+    current_pass = _password_input(data.get("current_password"))
+    new_pass = _password_input(data.get("new_password"))
 
     if not current_pass:
         return jsonify({"ok": False, "error": gettext("Please enter your current password.")}), 400
@@ -9845,7 +9998,7 @@ def clip_view(streamer, filename):
             streamer=streamer,
             filename=filename,
             media_url=url_for("clip_media", streamer=streamer, filename=filename),
-            chat_url=url_for("chat_vod", streamer=streamer, filename=filename), # Clips might not have synced chat easily, but we leave it
+            chat_url=None,  # clips have no chat log
             back_url=url_for("streamer_view", streamer=streamer),
             is_live=False,
             is_hls=False,
@@ -10586,6 +10739,7 @@ def public_view(token):
         public_recorded_str = ""
     public_meta = media_display_metadata(streamer, filename, file_path, stat=public_stat, is_clip=(route == "clip"))
     public_duration_sec = get_duration(file_path) if is_video else 0
+    view_pass = share_view_pass(token) if load_shares().get(token, {}).get("max_views") else None
     return render_template_string(
         VOD_TEMPLATE,
         streamer=streamer,
@@ -10594,11 +10748,11 @@ def public_view(token):
         clip_error=None,
         action_msg=None,
         share_link=None,
-        media_url=url_for("public_media", token=token),
+        media_url=url_for("public_media", token=token, view=view_pass),
         hls_playlist_url=None,
         hls_ready=False,
         download_url=(
-            url_for("public_download", token=token) if downloads_enabled() else None
+            url_for("public_download", token=token, view=view_pass) if downloads_enabled() else None
         ),
         back_url=None,
         show_clip_form=False,
@@ -10629,7 +10783,7 @@ def public_view(token):
 def public_media(token):
     if not public_shares_enabled():
         abort(404)
-    resolved = resolve_share(token)
+    resolved = share_media_target(token, request.args.get("view"))
     if not resolved:
         abort(404)
     streamer, filename, route = resolved
@@ -10648,7 +10802,7 @@ def public_media(token):
 def public_download(token):
     if not public_shares_enabled() or not downloads_enabled():
         abort(404)
-    resolved = resolve_share(token)
+    resolved = share_media_target(token, request.args.get("view"))
     if not resolved:
         abort(404)
     streamer, filename, route = resolved
@@ -11220,6 +11374,7 @@ def _clip_job_payload(job):
     streamer = payload.get("streamer")
     if filename and streamer:
         payload["clip_url"] = url_for("clip_view", streamer=streamer, filename=filename)
+        payload["media_url"] = url_for("clip_media", streamer=streamer, filename=filename)
     return payload
 
 

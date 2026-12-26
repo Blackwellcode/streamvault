@@ -138,6 +138,7 @@
 
   {% include 'components/js_i18n.html' %}
   <script src="https://cdn.jsdelivr.net/npm/hls.js@1.7.5/dist/hls.min.js" integrity="sha384-OYXwUsBNRex9vwWB4Qxhv5BJQXmysScivKT6Q/AC3xiCOcczxtUcVMrTZ4DbM7M2" crossorigin="anonymous" defer></script>
+  <script src="{{ url_for('static', filename='share_link.js', v=ASSET_VERSION) }}" defer></script>
   <script src="{{ url_for('static', filename='hls_support.js', v=ASSET_VERSION) }}" defer></script>
   <script src="{{ url_for('static', filename='media_session.js', v=ASSET_VERSION) }}" defer></script>
   <script src="{{ url_for('static', filename='mobile_landscape_chat.js', v=ASSET_VERSION) }}" defer></script>
@@ -205,7 +206,10 @@
     const legacyVodPositionKey = {{ ('vod_pos_v2_' ~ filename)|tojson }};
     const vodDoneKey = {{ done_key|tojson }};
     const vodUrlStart = parseFloat(new URLSearchParams(window.location.search).get('t'));
-    const requestedVodStart = Number.isFinite(vodUrlStart) ? vodUrlStart : NaN;
+    // Without ?t= playback resumes where this browser stopped.
+    const requestedVodStart = Number.isFinite(vodUrlStart) || isLive
+      ? vodUrlStart
+      : parseFloat(localStorage.getItem(vodPositionKey) || localStorage.getItem(legacyVodPositionKey));
     let vodAutoplayAttempted = false;
 
     function vodUserPaused() {
@@ -380,7 +384,8 @@
             const hasDuration = Number.isFinite(video.duration) && video.duration > 0;
             const canStartFromUrl = Number.isFinite(requestedVodStart)
               && requestedVodStart > 1
-              && (!hasDuration || requestedVodStart < video.duration - 1);
+              && (!hasDuration || requestedVodStart < video.duration
+                - (Number.isFinite(vodUrlStart) ? 1 : RESUME_END_GUARD_SEC));
 
             if (!canStartFromUrl) {
               resumeReady = true;
@@ -479,8 +484,32 @@
       if (autoScrollChat) scrollChatToBottom();
     });
     
+    // One poll at a time: play and seek ask for an immediate one, which must
+    // replace the waiting timer instead of starting a second endless chain.
+    let chatTimer = 0;
+    let chatBusy = false;
+    let chatAgain = false;
+
     async function updateChat() {
         if (!chatUrl) return;
+        if (chatBusy) {
+            chatAgain = true;
+            return;
+        }
+        window.clearTimeout(chatTimer);
+        chatBusy = true;
+        chatAgain = false;
+        try {
+            await pollChat();
+        } finally {
+            chatBusy = false;
+            // Poll slower while paused to save CPU and battery.
+            const pollInterval = isLive ? 2000 : (video && video.paused ? 5000 : 1000);
+            chatTimer = window.setTimeout(updateChat, chatAgain ? 0 : pollInterval);
+        }
+    }
+
+    async function pollChat() {
         let url = chatUrl;
         let currentTime = isLive ? 0 : (video.currentTime || 0);
         
@@ -503,7 +532,8 @@
             const res = await fetch(url);
             if(res.ok) {
                 const data = await res.json();
-                if (data && data.length > 0 && chatEmpty) {
+                // A recording's chat may start later; "Loading" is over either way.
+                if (data && (data.length > 0 || !isLive) && chatEmpty) {
                     chatEmpty.hidden = true;
                 }
                 data.forEach(msg => {
@@ -537,10 +567,6 @@
         }
 
         if (autoScrollChat) scrollChatToBottom();
-        
-        // Intelligent polling: poll slower when paused on mobile to conserve CPU/battery
-        const pollInterval = isLive ? 2000 : (video && video.paused ? 5000 : 1000);
-        setTimeout(updateChat, pollInterval);
     }
 
     video.addEventListener('play', () => { updateChat(); });
@@ -596,9 +622,10 @@
         fd.append('route', route);
         const res = await fetch(url, {method:'POST', body:fd});
         const data = await res.json();
-        if(data.ok && data.url) {
-          await navigator.clipboard.writeText(data.url);
-          alert({{ _('Link copied:')|tojson }} + ' ' + data.url);
+        if (res.ok && data.link) {
+          if (await window.svCopyLink(data.link, {{ _('Copy this link:')|tojson }})) {
+            alert({{ _('Link copied:')|tojson }} + ' ' + data.link);
+          }
         } else {
           alert({{ _('Sharing failed:')|tojson }} + ' ' + (data.message || {{ _('Unknown error')|tojson }}));
         }

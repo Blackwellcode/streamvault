@@ -25,6 +25,7 @@
   <button type="button" class="btn-main" id="btnShareClip" data-clip-name="{{ request.args.get('clip_name') }}">{{ _('Share') }}</button>
   {% endif %}
 </div>
+<script src="{{ url_for('static', filename='share_link.js', v=ASSET_VERSION) }}"></script>
 <script nonce="{{ csp_nonce() }}">
 async function shareClip(filename) {
     const url = "{{ url_for('share_create', streamer=streamer, filename='') }}" + encodeURIComponent(filename);
@@ -35,9 +36,10 @@ async function shareClip(filename) {
             body: 'route=clip&csrf_token={{ csrf_token() }}'
         });
         const data = await res.json();
-        if(data.ok && data.url) {
-            await navigator.clipboard.writeText(data.url);
-            alert({{ _('Link copied:')|tojson }} + ' ' + data.url);
+        if (res.ok && data.link) {
+            if (await window.svCopyLink(data.link, {{ _('Copy this link:')|tojson }})) {
+                alert({{ _('Link copied:')|tojson }} + ' ' + data.link);
+            }
         } else {
             alert({{ _('Error:')|tojson }} + ' ' + (data.message || {{ _('Unknown')|tojson }}));
         }

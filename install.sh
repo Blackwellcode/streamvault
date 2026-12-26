@@ -34,6 +34,19 @@ CONFIG_DIR="/etc/streamvault"
 RAMDISK_DIR="/dev/shm/streamvault_hls"
 SERVICE_USER="streamvault"
 REPO_URL="https://github.com/Blackwellcode/streamvault.git"
+RAW_URL="https://raw.githubusercontent.com/Blackwellcode/streamvault"
+
+# Programs of the service user get a session of their own: on root's terminal they
+# could type commands into its shell (TIOCSTI). Usage: runuser -u USER -- COMMAND
+runuser() { command runuser "${@:1:3}" setsid -w "${@:4}"; }
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+
+# The installed tree belongs to the service user. Root must not take the
+# commands it runs later from there.
+if [[ "$(readlink -f "${SCRIPT_DIR}")/" == "$(readlink -m "${APP_DIR}")"/* ]]; then
+    echo -e "${RED}[ERROR] Run install.sh from a fresh clone, not from ${APP_DIR}.${NC}"
+    exit 1
+fi
 
 # 1. System Package Installation
 echo -e "${BLUE}[1/8] Installing system dependencies (apt)...${NC}"
@@ -76,7 +89,6 @@ chmod 750 "${LOG_DIR}"
 
 # 4. Deploying Source Code
 echo -e "${BLUE}[4/8] Deploying application codebase...${NC}"
-SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # Runtime data, databases, secrets and local environments never belong in the
 # code tree: a source checkout used for testing may contain all of them. The
 # list is shared with scripts/streamvault_vps.sh.
@@ -84,6 +96,7 @@ EXCLUDES_FILE="${SCRIPT_DIR}/scripts/deploy-excludes.txt"
 if [[ -f "${SCRIPT_DIR}/WEBUI/webui.py" ]]; then
     echo -e "${CYAN}[*] Copying from local source tree (${SCRIPT_DIR})...${NC}"
     [[ -r "${EXCLUDES_FILE}" ]] || { echo -e "${RED}[ERROR] ${EXCLUDES_FILE} missing.${NC}"; exit 1; }
+    ROOT_SOURCE="${SCRIPT_DIR}"
     rsync -a --exclude-from="${EXCLUDES_FILE}" "${SCRIPT_DIR}/" "${APP_DIR}/"
     chown -R "${SERVICE_USER}:${SERVICE_USER}" "${APP_DIR}"
     # 'streamvault update' pulls with git, so the history of an official clone
@@ -108,6 +121,12 @@ else
     else
         runuser -u "${SERVICE_USER}" -- git clone "${REPO_URL}" "${APP_DIR}"
     fi
+    # What root runs later is downloaded to a place the service user cannot change.
+    ROOT_SOURCE="$(mktemp -d)"
+    trap 'rm -rf "${ROOT_SOURCE}"' EXIT
+    for ROOT_FILE in bin/streamvault scripts/recording-guard.sh; do
+        curl -fsSL --create-dirs -o "${ROOT_SOURCE}/${ROOT_FILE}" "${RAW_URL}/main/${ROOT_FILE}"
+    done
 fi
 
 # 5. Virtualenv & Dependencies
@@ -242,8 +261,14 @@ systemctl enable streamvault-webui.service streamvault-recorder.service streamva
 
 # 8. Registering Global CLI Binary
 echo -e "${BLUE}[8/8] Registering global command '/usr/local/bin/streamvault'...${NC}"
-chmod +x "${APP_DIR}/bin/streamvault"
-ln -sf "${APP_DIR}/bin/streamvault" /usr/local/bin/streamvault
+# Root runs this command, so it must not live in the service user's tree:
+# whoever takes over the web service could otherwise change it. Earlier
+# versions installed a symlink into that tree; it is replaced here.
+GUARD_LIB="/usr/local/lib/streamvault/recording-guard.sh"
+install -d -o root -g root -m 755 "$(dirname "${GUARD_LIB}")"
+install -o root -g root -m 644 "${ROOT_SOURCE}/scripts/recording-guard.sh" "${GUARD_LIB}"
+rm -f /usr/local/bin/streamvault
+install -o root -g root -m 755 "${ROOT_SOURCE}/bin/streamvault" /usr/local/bin/streamvault
 
 # Nginx Site Setup
 if [[ -d /etc/nginx/sites-available ]]; then
@@ -520,7 +545,7 @@ ACTIVE_BASE="$(grep -E '^VOD_BASE_DIR=' "${ENV_FILE}" 2>/dev/null | tail -n 1 | 
 ACTIVE_BASE="${ACTIVE_BASE:-${DATA_DIR}}"
 FORCE_RESTART="${STREAMVAULT_FORCE_RESTART:-0}"
 # shellcheck source=scripts/recording-guard.sh
-source "${APP_DIR}/scripts/recording-guard.sh"
+source "${GUARD_LIB}"
 GUARD_RC=0
 sv_recording_guard "${ACTIVE_BASE}" "${FORCE_RESTART}" || GUARD_RC=$?
 if [[ "${GUARD_RC}" == "2" ]]; then

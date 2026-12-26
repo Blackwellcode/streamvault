@@ -157,6 +157,31 @@ class ContentTests(AppApiBase):
         self.assertEqual([(c["channel"], c["name"]) for c in body["clips"]],
                          [("lunarlab", "c.mp4"), ("pixelharbor", "b.mp4")])
         self.assertEqual(body["clips"][0]["media_url"], "/clip/media/lunarlab/c.mp4")
+
+    def test_new_files_appear_at_once(self):
+        """Clips and remuxed recordings come from other processes that cannot clear this cache."""
+        client = self.client("anna")
+        client.get("/api/app/clips")
+        client.get("/api/app/channels/lunarlab/vods")
+        (self.base / "lunarlab" / "clips" / "fresh.mp4").write_bytes(b"\0" * 10)
+        (self.base / "lunarlab" / "fresh-vod.mp4").write_bytes(b"\0" * 10)
+        clips = client.get("/api/app/clips").get_json()["clips"]
+        self.assertIn("fresh.mp4", [clip["name"] for clip in clips])
+        vods = client.get("/api/app/channels/lunarlab/vods").get_json()["vods"]
+        self.assertIn("fresh-vod.mp4", [vod["name"] for vod in vods])
+
+    def test_a_finished_clip_job_names_its_file_for_the_apps(self):
+        jobs = {
+            "a1": {"id": "a1", "status": "done", "streamer": "lunarlab", "clip_filename": "new clip.mp4"},
+            "b2": {"id": "b2", "status": "running", "streamer": "lunarlab", "clip_filename": None},
+        }
+        with mock.patch.object(self.webui.clip_engine, "get_job", side_effect=jobs.get):
+            done = self.admin().get("/clip/job/a1").get_json()
+            running = self.admin().get("/clip/job/b2").get_json()
+        self.assertEqual(done["media_url"], "/clip/media/lunarlab/new%20clip.mp4")
+        self.assertNotIn("media_url", running)
+
+    def test_admins_may_delete_clips(self):
         self.assertTrue(self.admin().get("/api/app/clips").get_json()["can_delete"])
 
 
