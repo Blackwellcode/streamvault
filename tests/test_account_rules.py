@@ -106,6 +106,60 @@ class ChannelAccessTests(AppApiBase):
                     self.assertTrue(database.remove_role_vod_access("member", requested))
                     self.assertEqual(database.list_role_vod_access("member"), [])
 
+    def test_stored_names_move_to_the_channel_they_stand_for(self):
+        self.add_channel("lunarlab_")
+        permissions = {"access_all_channels": False, "allowed_channels": ["lunarlab", "pixelharbor", "My.Folder"],
+                       "disabled_channels": ["lunarlab", "lunarlab_"]}
+        group = database.create_user_group("Friends", "", permissions)
+        group_id = group["id"] if isinstance(group, dict) else group
+        conn = database.get_db()
+        try:
+            conn.execute("DELETE FROM role_vod_access")
+            conn.executemany("INSERT INTO role_vod_access (role, streamer) VALUES ('member', ?)",
+                             [("lunarlab",), ("lunarlab_",), ("pixelharbor",)])
+            conn.execute("INSERT INTO vod_access_defaults (streamer) VALUES ('lunarlab')")
+            conn.execute("PRAGMA user_version = 0")  # as in the database of an older version
+            conn.commit()
+        finally:
+            conn.close()
+
+        # The form of the group offers the channel under its own name, so it must find it in the lists.
+        page = self.admin().get("/admin/users").get_data(as_text=True)
+        self.assertIn('value="lunarlab_"', page)
+        self.assertNotIn('value="lunarlab"', page)
+        self.assertNotRegex(page, r"(&#34;|\"|\\u0022)lunarlab(&#34;|\"|\\u0022)")
+
+        for _ in range(2):  # every start runs it
+            database.init_db()
+            self.assertEqual(database.list_role_vod_access("member"), ["lunarlab_", "pixelharbor"])
+            self.assertEqual(database.list_vod_access_defaults(), ["lunarlab_", "pixelharbor"])
+            stored = next(g for g in database.list_user_groups() if g["id"] == group_id)["permissions"]
+            self.assertEqual(stored["allowed_channels"], ["lunarlab_", "pixelharbor", "My.Folder"])
+            self.assertEqual(stored["disabled_channels"], ["lunarlab_"])
+        # A channel added later gets nothing of it.
+        self.add_channel("lunarlab")
+        database.init_db()
+        self.assertEqual(self.member_sees("lunarlab", "lunarlab_"), [False, True])
+
+    def test_a_missing_channel_does_not_change_stored_names(self):
+        for granted, other in (("lunarlab_", "lunarlab"), ("lunarlab", "lunarlab_")):
+            for version in (0, 1):  # the first start of the new version, and any later one
+                with self.subTest(granted=granted, version=version):
+                    for name in ("lunarlab", "lunarlab_"):
+                        self.webui.remove_channel_db(name)
+                        self.add_channel(name)
+                    database.set_role_vod_access("member", [granted])
+                    self.webui.remove_channel_db(granted)
+                    if version == 0:  # nothing tells an old "lunarlab" from "lunarlab_" then
+                        self.webui.remove_channel_db(other)
+                    conn = database.get_db()
+                    try:
+                        conn.execute(f"PRAGMA user_version = {version}")
+                    finally:
+                        conn.close()
+                    database.init_db()
+                    self.assertEqual(database.list_role_vod_access("member"), [granted])
+
     def test_watching_does_not_split_a_channel(self):
         self.add_channel("lunarlab_")
         database.set_role_vod_access("member", ["lunarlab_"])
@@ -229,6 +283,8 @@ class NameInAddressTests(AppApiBase):
         self.assertIsNotNone(self.webui.find_local_streamer_avatar_file("my-folder"))
         self.admin().get("/chat/vod/my-folder/vod.mp4?meta=1")
         self.assertFalse((self.base / "myfolder").exists())
+        self.admin().get("/chat/vod/my-fol-der/vod.mp4?meta=1")
+        self.assertFalse((self.base / "my-fol-der").exists(), "a request must not create folders")
 
     def test_pictures_come_from_the_folder_of_the_channel(self):
         (self.base / "files").mkdir(exist_ok=True)

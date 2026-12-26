@@ -2121,6 +2121,14 @@ def _hyphen_folder(streamer):
     return name if "-" in name and re.fullmatch(r"[A-Za-z0-9_-]+", name) else None
 
 
+def _chat_cache_folder(streamer):
+    """Folder for the chat cache; only an existing one may differ from the channel name."""
+    folder = _hyphen_folder(streamer)
+    if folder and os.path.isdir(os.path.join(config.BASE_DIR, folder)):
+        return folder
+    return archive_name_for(streamer)
+
+
 def _streamer_image_slugs(streamer):
     """Folder and file names to look for: plain names only, never a path."""
     slugs = []
@@ -8538,6 +8546,10 @@ def admin_users_view():
         if s_name:
             norm = database._normalize_vod_access_slug(s_name) or s_name.rstrip("_").lower()
             candidate_slugs.add(norm)
+    # The boxes of the group form must find the names stored before a channel was added.
+    for group in raw_groups:
+        for key in ("allowed_channels", "disabled_channels"):
+            group["permissions"][key] = database.normalize_vod_access_slugs(group["permissions"][key])
     all_streamers = sorted([s for s in candidate_slugs if s and not is_system_backup_slug(s)], key=lambda x: x.lower())
 
     return render_template_string(
@@ -8876,8 +8888,7 @@ def _vod_access_candidate_slugs():
     except database.DB_ACCESS_ERRORS as exc:
         logging.warning("VOD access candidates without archive folders: %s", exc)
     try:
-        for slug in database.list_vod_access_defaults():
-            found.add(slug)
+        found.update(database.normalize_vod_access_slugs(database.list_vod_access_defaults()))
     except database.DB_ACCESS_ERRORS as exc:
         logging.warning("VOD access candidates without stored defaults: %s", exc)
     return sorted(s for s in found if s)
@@ -10878,7 +10889,7 @@ def chat_vod(streamer, filename):
             return Response("[]", 400, mimetype="application/json")
         from core import chat_chunker
         chunk_file = chat_chunker.get_chunk_file_path(
-            config.BASE_DIR, _hyphen_folder(streamer) or archive_name_for(streamer), filename, chunk_idx, log_path=log_path
+            config.BASE_DIR, _chat_cache_folder(streamer), filename, chunk_idx, log_path=log_path
         )
         if not chunk_file or not os.path.isfile(chunk_file):
             return Response("[]", 200, mimetype="application/json")
@@ -10896,7 +10907,7 @@ def chat_vod(streamer, filename):
     if request.args.get("meta") == "1":
         from core import chat_chunker
         meta = chat_chunker.ensure_chat_chunks(
-            config.BASE_DIR, _hyphen_folder(streamer) or archive_name_for(streamer), filename, log_path
+            config.BASE_DIR, _chat_cache_folder(streamer), filename, log_path
         )
         return jsonify(meta)
 

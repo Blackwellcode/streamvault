@@ -20,6 +20,7 @@ rights on the server.
   `sudo install -d -o streamvault -g streamvault .cache .gunicorn`.
 - If you have two channels whose names differ only in a `_` at the end, check who
   may see them: a permission for `name` no longer includes the channel `name_`.
+  If only `name_` is a channel, the first start moves permissions to that name.
 - Existing recordings that Android refuses to play need one remux: in the
   Windows app, open Admin, choose the recording and press "Remux". New ones are
   correct from the start.

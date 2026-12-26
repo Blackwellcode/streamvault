@@ -579,12 +579,15 @@ def init_db():
         _seed_vod_access_defaults(c)
         _migrate_role_vod_access(c)
         conn.commit()
+        _migrate_access_spellings(conn)
+        conn.commit()
     finally:
         conn.close()
 
 
 _VOD_ACCESS_SEED: tuple[str, ...] = ()
 _ROLE_VOD_ACCESS_DEFAULT_ROLE = "member"
+_ACCESS_SPELLINGS_VERSION = 1  # PRAGMA user_version once the stored names are moved
 
 
 def _clean_vod_access_slug(streamer: str) -> str:
@@ -594,18 +597,65 @@ def _clean_vod_access_slug(streamer: str) -> str:
 
 
 def _normalize_vod_access_slug(streamer: str) -> str:
-    """Stored form of a grant: without trailing "_" unless only that is a channel.
+    """Stored form of a grant: the archive that "name" or "name_" stands for.
 
     A grant for the channel "name_" must not pass to a channel "name" added later.
+    Without a channel it is the form without trailing "_".
     """
     slug = _clean_vod_access_slug(streamer)
     base = slug.rstrip("_")
-    if not base or base == slug:
+    if not base:
         return base
-    owners = archive_owners(slug, base)
-    if owners[slug] and not owners[base]:
-        return slug
+    owners = archive_owners(*{slug, base, f"{base}_"})
+    archives = owners[slug] or set().union(*owners.values())
+    if len(archives) == 1 and archives <= owners.keys():
+        return next(iter(archives))
     return base if base in archive_aliases(slug) else slug
+
+
+def normalize_vod_access_slugs(streamers) -> list[str]:
+    """Stored forms of several folder names, each once; other names stay as they are."""
+    slugs = []
+    for name in (str(item).strip() for item in streamers or []):
+        plain = _clean_vod_access_slug(name) == name.lower()
+        slug = (_normalize_vod_access_slug(name) if plain else "") or name
+        if slug and slug not in slugs:
+            slugs.append(slug)
+    return slugs
+
+
+def _migrate_access_spellings(conn):
+    """Move grants of older versions, stored as "name", to the channel "name_" they stand for.
+
+    Runs once per database: later, "name" may be a channel that is only missing right now.
+    """
+    if conn.execute("PRAGMA user_version").fetchone()[0] >= _ACCESS_SPELLINGS_VERSION:
+        return
+
+    def moved(name):
+        slug = _normalize_vod_access_slug(name)
+        return slug if slug == f"{str(name).strip().lower()}_" else name
+
+    for table in ("role_vod_access", "vod_access_defaults"):
+        for row in conn.execute(f"SELECT rowid AS id, streamer FROM {table}").fetchall():
+            slug = moved(row["streamer"])
+            if slug != row["streamer"]:
+                conn.execute(f"UPDATE OR IGNORE {table} SET streamer=? WHERE rowid=?", (slug, row["id"]))
+                conn.execute(f"DELETE FROM {table} WHERE rowid=? AND streamer<>?", (row["id"], slug))
+    for row in conn.execute("SELECT id, permissions FROM user_groups").fetchall():
+        try:
+            perms = json.loads(row["permissions"] or "{}")
+        except ValueError as exc:
+            logger.warning("Permissions of group %s unreadable, not migrated: %s", row["id"], exc)
+            continue
+        if not isinstance(perms, dict):
+            continue
+        lists = {key: list(dict.fromkeys(moved(str(name)) for name in perms[key]))
+                 for key in ("allowed_channels", "disabled_channels") if isinstance(perms.get(key), list)}
+        if any(perms[key] != names for key, names in lists.items()):
+            conn.execute("UPDATE user_groups SET permissions=? WHERE id=?",
+                         (json.dumps({**perms, **lists}), row["id"]))
+    conn.execute(f"PRAGMA user_version = {_ACCESS_SPELLINGS_VERSION}")
 
 
 def _normalize_vod_access_role(role: str) -> str:
