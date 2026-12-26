@@ -76,6 +76,30 @@ cleanup() {
 }
 trap cleanup EXIT
 
+# Programs of the service user must not reach root's terminal: they could type commands
+# into its shell (TIOCSTI). They get a terminal of their own when all of ours is one,
+# otherwise a session of their own with the output passed through cat. runuser stays in
+# the foreground either way and ends its program on Ctrl+C.
+# Usage: runuser -u USER -- COMMAND [ARGUMENTS]
+runuser() {
+    local user="$2"
+    shift 3
+    if [[ -t 0 && -t 1 && -t 2 ]]; then
+        command runuser --pty -u "$user" -- "$@"
+        return
+    fi
+    if [[ -t 0 ]]; then
+        runuser -u "$user" -- "$@" </dev/null
+        return
+    fi
+    set -- command runuser -s /bin/sh -c 'exec "$@"' -- "$user" sh "$@"
+    if [[ -t 1 || -t 2 ]]; then
+        { { "$@" 2>&1 >&3 3>&- | (trap '' INT QUIT; exec cat >&2 3>&-); } 3>&1; } | (trap '' INT QUIT; exec cat)
+    else
+        "$@"
+    fi
+}
+
 as_service() { runuser -u "$SERVICE_USER" -- "$@"; }
 as_nginx()   { runuser -u "$NGINX_USER" -- "$@"; }
 have()       { command -v "$1" >/dev/null 2>&1; }
@@ -196,7 +220,8 @@ check_system() {
     fi
     local cmd
     for cmd in python3 ffmpeg ffprobe nginx flock findmnt runuser curl; do
-        if have "$cmd"; then pass "Command available: $cmd"; else fail "Command missing: $cmd"; fi
+        # type -P: runuser is also a function of this script.
+        if type -P "$cmd" >/dev/null; then pass "Command available: $cmd"; else fail "Command missing: $cmd"; fi
     done
     for cmd in sqlite3 rsync namei; do
         have "$cmd" || warn "Optional command missing: $cmd (diagnostics/deploy)"
@@ -213,8 +238,8 @@ check_system() {
         return
     fi
     local ver
-    ver="$("$PY" -c 'import sys; print("%d.%d.%d" % sys.version_info[:3])')"
-    if "$PY" -c "import sys; sys.exit(0 if sys.version_info >= (3, ${MIN_PY_MINOR}) else 1)"; then
+    ver="$(as_service "$PY" -c 'import sys; print("%d.%d.%d" % sys.version_info[:3])')"
+    if as_service "$PY" -c "import sys; sys.exit(0 if sys.version_info >= (3, ${MIN_PY_MINOR}) else 1)"; then
         pass "Venv Python $ver (>= 3.${MIN_PY_MINOR})"
     else
         fail "Venv Python $ver < 3.${MIN_PY_MINOR} is not supported"
@@ -427,7 +452,7 @@ print(json.dumps({"services": services, "missing": missing, "ok": ok}))
         else
             local name state
             for name in "${SERVICES[@]}"; do
-                state="$("$PY" -c 'import json,sys; d=json.loads(sys.argv[1]); print(d["services"].get(sys.argv[2],{}).get("state","unknown"))' "$parsed" "$name")"
+                state="$(/usr/bin/python3 -I -c 'import json,sys; d=json.loads(sys.argv[1]); print(d["services"].get(sys.argv[2],{}).get("state","unknown"))' "$parsed" "$name")"
                 if [[ "$state" == RUNNING ]]; then pass "supervisor: $name RUNNING"; else fail "supervisor: $name $state"; fi
             done
         fi
@@ -584,7 +609,7 @@ xaccel_e2e() {
         [[ -n "$live_probe" ]] && as_service bash -c "printf '#EXTM3U\n' > '${live_probe}/index.m3u8'"
     fi
     dir="$(mktemp -d)"; chmod 755 "$dir"; E2E_DIR="$dir"
-    read -r port_ng port_be < <("$PY" -c 'import socket
+    read -r port_ng port_be < <(/usr/bin/python3 -I -c 'import socket
 s=[socket.socket() for _ in range(2)]
 [x.bind(("127.0.0.1",0)) for x in s]
 print(*[x.getsockname()[1] for x in s])')
@@ -621,7 +646,7 @@ http {
 }
 NGX
     # Stub backend only redirects to the probe files (no open file proxy).
-    "$PY" -c '
+    /usr/bin/python3 -I -c '
 import sys
 from http.server import BaseHTTPRequestHandler, HTTPServer
 ALLOWED = set(sys.argv[2:])
@@ -675,7 +700,14 @@ check_hls_ramdisk() {
     pass "LIVE_HLS_DIR=$LIVE_HLS_DIR"
     if [[ ! -d "$LIVE_HLS_DIR" ]]; then
         if [[ $FIX -eq 1 ]]; then
-            install -d -m 0755 -o "$SERVICE_USER" -g "$SERVICE_USER" "$LIVE_HLS_DIR" && pass "LIVE_HLS_DIR created (--fix)"
+            # Where the service user may write, a link could replace the name: not as root.
+            local parent; parent="$(dirname "$LIVE_HLS_DIR")"
+            while [[ ! -e "$parent" ]]; do parent="$(dirname "$parent")"; done
+            if as_service test -w "$parent"; then
+                as_service mkdir -p -m 0755 -- "$LIVE_HLS_DIR"
+            else
+                install -d -m 0755 -o "$SERVICE_USER" -g "$SERVICE_USER" "$LIVE_HLS_DIR"
+            fi && pass "LIVE_HLS_DIR created (--fix)"
         else
             fail "LIVE_HLS_DIR does not exist (cleared after reboot?) - create with --fix"
             return
@@ -796,15 +828,16 @@ source "${SCRIPTS_DIR}/recording-guard.sh"
 
 # Usage: snapshot_code SRC_DIR ARCHIVE.tgz
 # Copies SRC_DIR through the shared exclude list into a staging directory and
-# packs that, so the snapshot contains exactly what a deploy would copy.
+# packs that, so the snapshot contains exactly what a deploy would copy. All of it
+# runs as the service user: root could be led to other files by links in SRC_DIR.
 snapshot_code() {
     local src="$1" archive="$2" stage rc=0
-    stage="$(mktemp -d)"
-    rsync -a "${CODE_EXCLUDES[@]}" "${src%/}"/ "$stage"/ || rc=$?
+    stage="$(cd / && as_service mktemp -d)" || return 1
+    (cd / && as_service rsync -a --exclude-from=- "${src%/}"/ "$stage"/) <"$EXCLUDES_FILE" || rc=$?
     if [[ $rc -eq 0 ]]; then
-        tar -czf "$archive" -C "$stage" . || rc=$?
+        (cd / && as_service tar -cz -C "$stage" .) >"$archive" || rc=$?
     fi
-    rm -rf -- "$stage"
+    (cd / && as_service rm -rf -- "$stage") || rc=$?
     return $rc
 }
 
@@ -828,9 +861,16 @@ backup_database() {
         rm -rf -- "$tmp"
         die "DB backup of $db failed - deploy aborted."
     fi
-    if [[ "$(sqlite3 "${tmp}/db.sqlite" 'PRAGMA integrity_check;' 2>&1)" != "ok" ]]; then
+    # Also as the service user: the schema of its database can start programs.
+    if [[ "$(as_service sqlite3 "${tmp}/db.sqlite" 'PRAGMA integrity_check;' 2>&1)" != "ok" ]]; then
         rm -rf -- "$tmp"
         die "DB backup of $db failed integrity_check - deploy aborted."
+    fi
+    # From here on the service user must not swap the file for a link to another one.
+    chown -h root:root "$tmp"
+    if [[ -L "$tmp" ]] || ! chmod 700 "$tmp" || [[ -L "${tmp}/db.sqlite" || ! -f "${tmp}/db.sqlite" ]]; then
+        rm -rf -- "$tmp"
+        die "DB backup of $db is not a plain file - deploy aborted."
     fi
     out="${BACKUP_DIR}/streamvault-${ts}.db"
     mv -- "${tmp}/db.sqlite" "$out"
@@ -838,6 +878,34 @@ backup_database() {
     rm -rf -- "$tmp"
     find "$BACKUP_DIR" -maxdepth 1 -name 'streamvault-*.db' -printf '%T@ %p\n' | sort -rn | tail -n +6 | cut -d' ' -f2- | xargs -r rm -f --
     printf 'DB backup: %s\n' "$out"
+}
+
+# Copies a tree into APP_DIR as the service user, who must be able to read it. Root
+# could be led to other files by links in there.
+# Usage: write_code TREE [RSYNC_OPTION...]
+write_code() {
+    local tree="$1"
+    shift
+    chown -hR "$SERVICE_USER:$SERVICE_USER" "$APP_DIR" || return 1
+    (cd / && as_service rsync -a "$@" --exclude-from=- "${tree%/}"/ "$APP_DIR"/) <"$EXCLUDES_FILE"
+}
+
+# Copies the source of a deploy, which only root may be able to read, into APP_DIR.
+# Usage: copy_code SOURCE [RSYNC_OPTION...]
+copy_code() {
+    local src="$1" stage rc=0
+    shift
+    stage="$(mktemp -d)"
+    # The outer folder stays closed until root is done with the inner one.
+    {
+        mkdir "$stage/tree" \
+            && rsync -a "${CODE_EXCLUDES[@]}" "${src%/}"/ "$stage/tree"/ \
+            && chown -hR "$SERVICE_USER:$SERVICE_USER" "$stage/tree" \
+            && chmod 711 "$stage" \
+            && write_code "$stage/tree" "$@"
+    } || rc=$?
+    rm -rf -- "$stage"
+    return $rc
 }
 
 restore_snapshot() {
@@ -851,11 +919,10 @@ restore_snapshot() {
         printf 'Rollback: git checkout %s\n' "$prev"
     else
         [[ -r "$archive" ]] || die "Snapshot missing: $archive"
-        tmp="$(mktemp -d)"
-        tar -xzf "$archive" -C "$tmp"
-        rsync -a --delete "${CODE_EXCLUDES[@]}" "$tmp"/ "$APP_DIR"/
-        chown -R "$SERVICE_USER:$SERVICE_USER" "$APP_DIR"
-        rm -rf -- "$tmp"
+        tmp="$(cd / && as_service mktemp -d)"
+        (cd / && as_service tar -xz -C "$tmp") <"$archive"
+        write_code "$tmp" --delete
+        (cd / && as_service rm -rf -- "$tmp")
         printf 'Rollback: restored %s\n' "$archive"
     fi
 }
@@ -902,15 +969,14 @@ do_deploy() {
         printf 'Code: git %s -> %s\n' "${prev:0:12}" "$(as_service git -C "$APP_DIR" rev-parse --short=12 HEAD)"
     else
         [[ -f "${SOURCE_DIR}/WEBUI/webui.py" ]] || die "$SOURCE_DIR is not a StreamVault source tree."
-        local -a rs=(-a "${CODE_EXCLUDES[@]}")
+        local -a rs=()
         if [[ $PRUNE -eq 1 ]]; then
             case "$(readlink -f "$BASE_DIR")/" in
                 "$(readlink -f "$APP_DIR")"/*) die "--prune refused: VOD_BASE_DIR is inside APP_DIR." ;;
             esac
             rs+=(--delete)
         fi
-        rsync "${rs[@]}" "${SOURCE_DIR%/}"/ "$APP_DIR"/
-        chown -R "$SERVICE_USER:$SERVICE_USER" "$APP_DIR"
+        copy_code "$SOURCE_DIR" "${rs[@]}"
         printf 'Code: rsync from %s%s\n' "$SOURCE_DIR" "$([[ $PRUNE -eq 1 ]] && echo ' (--prune)')"
     fi
 
@@ -933,9 +999,21 @@ do_deploy() {
         restart_services
         exit 1
     fi
+    check_cli
     N_PASS=0; N_WARN=0; N_FAIL=0
     RUN_TESTS=0
     do_validate
+}
+
+# The streamvault command is a root-owned copy that a deploy does not replace:
+# the application tree belongs to the service user, root installs nothing from it.
+check_cli() {
+    local cli="${1:-/usr/local/bin/streamvault}" guard="${2:-/usr/local/lib/streamvault/recording-guard.sh}"
+    [[ -e "$cli" || -L "$cli" ]] || return 0
+    if [[ -L "$cli" ]] || ! cmp -s "$cli" "${APP_DIR}/bin/streamvault" \
+        || ! cmp -s "$guard" "${APP_DIR}/scripts/recording-guard.sh"; then
+        printf '%s%s is from another version. Run install.sh once from a fresh clone.%s\n' "$C_YLW" "$cli" "$C_OFF"
+    fi
 }
 
 do_rollback() {

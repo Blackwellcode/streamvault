@@ -73,10 +73,10 @@
 
   <!-- Tabs -->
   <div style="display: inline-flex; background: var(--nebula-bg-surface); padding: 4px; border-radius: 8px; border: 1px solid var(--nebula-border); gap: 4px; margin-bottom: 16px;">
-    <a href="?type=vod&q={{ q or '' }}&sort={{ sort }}" class="ui-btn {% if current_type == 'vod' %}ui-btn-primary{% else %}ui-btn-secondary{% endif %}" style="padding: 6px 14px; font-size: 12px; border: none;">
+    <a href="?type=vod&q={{ (q or '')|urlencode }}&sort={{ sort }}" class="ui-btn {% if current_type == 'vod' %}ui-btn-primary{% else %}ui-btn-secondary{% endif %}" style="padding: 6px 14px; font-size: 12px; border: none;">
       {{ _('Recordings (%(count)s)', count=cnt_vod) }}
     </a>
-    <a href="?type=clip&q={{ q or '' }}&sort={{ sort }}" class="ui-btn {% if current_type == 'clip' %}ui-btn-primary{% else %}ui-btn-secondary{% endif %}" style="padding: 6px 14px; font-size: 12px; border: none;">
+    <a href="?type=clip&q={{ (q or '')|urlencode }}&sort={{ sort }}" class="ui-btn {% if current_type == 'clip' %}ui-btn-primary{% else %}ui-btn-secondary{% endif %}" style="padding: 6px 14px; font-size: 12px; border: none;">
       Clips ({{ cnt_clip }})
     </a>
   </div>

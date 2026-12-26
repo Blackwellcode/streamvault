@@ -41,7 +41,7 @@ git clone https://github.com/Blackwellcode/streamvault.git && cd streamvault
 python3 -m venv .venv && . .venv/bin/activate
 pip install -r requirements.txt
 python scripts/demo_seed.py --base-dir ./demo-data
-VOD_BASE_DIR=./demo-data VOD_USE_X_ACCEL=false \
+VOD_BASE_DIR=./demo-data VOD_USE_X_ACCEL=false VOD_SECURE_COOKIES=false \
 VOD_USER=demo VOD_PASS='choose-a-password' \
 VOD_SECRET_KEY="$(python3 -c 'import secrets; print(secrets.token_hex(32))')" \
 python -m WEBUI.webui --host 127.0.0.1 --port 8080

@@ -14,6 +14,26 @@ class PositionStore(private val prefs: Prefs) {
 
     private fun key(channel: String, name: String) = "$channel/$name"
 
+    private fun entries(): Map<String, String> = prefs.all - OWNER
+
+    /** Forgets every position; the server still has those of the account. */
+    fun clear() {
+        val editor = prefs.edit()
+        prefs.all.keys.forEach(editor::remove)
+        editor.apply()
+    }
+
+    /**
+     * Assigns the positions to the account that just signed in. Positions of another or an unknown
+     * account are dropped, so that nobody sees them or uploads them under the wrong name.
+     */
+    fun switchOwner(server: String, username: String) {
+        val owner = "${username.trim().lowercase()}@$server"
+        if (prefs.getString(OWNER, null) == owner) return
+        clear()
+        prefs.edit().putString(OWNER, owner).apply()
+    }
+
     /** Position in ms, or 0 if nothing is stored. */
     fun get(channel: String, name: String): Long =
         prefs.getString(key(channel, name), null)?.substringBefore('|')?.toLongOrNull() ?: 0L
@@ -40,7 +60,7 @@ class PositionStore(private val prefs: Prefs) {
      * Pure logic without network so it can be tested with a fake SharedPreferences.
      */
     fun merge(items: List<WatchProgress>) {
-        val all = prefs.all.toMutableMap()
+        val all = entries().toMutableMap()
         val editor = prefs.edit()
         var changed = false
         for (item in items) {
@@ -96,10 +116,10 @@ class PositionStore(private val prefs: Prefs) {
     /** Writes an entry with its timestamp and enforces the entry limit. */
     private fun write(k: String, positionMs: Long, stampMs: Long) {
         val editor = prefs.edit().putString(k, "$positionMs|$stampMs")
-        val all = prefs.all
+        val all = entries()
         if (all.size >= MAX_ENTRIES && !all.containsKey(k)) {
             all.entries
-                .sortedBy { it.value?.substringAfter('|')?.toLongOrNull() ?: 0L }
+                .sortedBy { it.value.substringAfter('|').toLongOrNull() ?: 0L }
                 .take(all.size - MAX_ENTRIES + 1)
                 .forEach { editor.remove(it.key) }
         }
@@ -107,6 +127,8 @@ class PositionStore(private val prefs: Prefs) {
     }
 
     companion object {
+        /** No collision with positions: their keys always contain a slash. */
+        private const val OWNER = "owner"
         const val MAX_ENTRIES = 300
         const val MIN_RESUME_MS = 30_000L
         const val END_MARGIN_MS = 60_000L

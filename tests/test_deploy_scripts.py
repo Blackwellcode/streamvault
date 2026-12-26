@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import os
 import re
+import select
 import shutil
 import sqlite3
 import subprocess
@@ -18,6 +19,16 @@ os.environ.setdefault("VOD_PASS", "VaultTestPass123!")
 
 ROOT = Path(__file__).resolve().parents[1]
 BASH = shutil.which("bash") if os.name == "posix" else None
+
+
+ROOT_BY_SUDO = bool(BASH and shutil.which("runuser") and shutil.which("sudo")
+                    and subprocess.run(["sudo", "-n", "true"], capture_output=True).returncode == 0)
+ROOT_SCRIPTS = ("install.sh", "bin/streamvault", "scripts/streamvault_vps.sh")
+
+
+def _runuser_function():
+    text = (ROOT / "bin" / "streamvault").read_text(encoding="utf-8")
+    return re.search(r"(?ms)^runuser\(\) \{.*?^\}$", text).group(0)
 
 
 def _cli_functions():
@@ -139,7 +150,7 @@ class VpsSnapshotTests(unittest.TestCase):
                 path.parent.mkdir(parents=True, exist_ok=True)
                 path.write_text("x", encoding="utf-8")
             archive = Path(tmp) / "snap.tgz"
-            script = (f'source "{ROOT / "scripts" / "streamvault_vps.sh"}"; '
+            script = (f'source "{ROOT / "scripts" / "streamvault_vps.sh"}"; as_service() {{ "$@"; }}; '
                       f'snapshot_code "{src}" "{archive}"')
             result = subprocess.run([BASH, "-c", script], capture_output=True, text=True, timeout=60)
             self.assertEqual(result.returncode, 0, result.stderr)
@@ -241,6 +252,205 @@ class InstallerStaticTests(unittest.TestCase):
             if root_git.match(stripped):
                 self.fail(f"git as root: {stripped}")
         self.assertIn('runuser -u "${SERVICE_USER}" -- git -C "${APP_DIR}" pull --ff-only', self.text)
+
+    def test_root_never_writes_into_folders_of_the_service_user(self):
+        """A link in there would lead root's copy or chown to any file of the system."""
+        vps = (ROOT / "scripts" / "streamvault_vps.sh").read_text(encoding="utf-8")
+        for name, text in (("install.sh", self.text), ("streamvault_vps.sh", vps)):
+            for line in text.splitlines():
+                with self.subTest(script=name, line=line.strip()):
+                    if re.search(r"\brsync\b.*\bAPP_DIR\b", line):
+                        self.assertRegex(line, r"runuser|as_service")
+                    if re.match(r'\s*chown (-\w+ )?"\$', line):
+                        self.assertRegex(line, r"-hR|\$tmp")
+                    if re.match(r"\s*(chmod|install -d)\b", line):
+                        self.assertNotRegex(line, r"DATA_DIR|LOG_DIR|RAMDISK_DIR|APP_DIR|VENV_DIR")
+                    if re.search(r"\bsqlite3 \"", line):
+                        self.assertIn("as_service sqlite3", line)
+        self.assertIn('chown root:root "${INSTALL_DIR}"', self.text)
+        # Python from the environment of the service user never runs as root.
+        for line in vps.splitlines():
+            if '"$PY" -' in line and not line.lstrip().startswith(("SV_ENV_FILE=", "TWITCH_BADGE_AUTO_SYNC=")):
+                self.assertIn('as_service "$PY"', line)
+
+    def test_root_never_runs_files_of_the_service_user(self):
+        """The command and its helper are root-owned copies, not links into the app tree."""
+        self.assertNotRegex(self.text, r"ln -s\S* .*bin/streamvault")
+        self.assertNotRegex(self.text, r'(?m)^\s*(source|\.) "\$\{APP_DIR\}')
+        self.assertIn('install -o root -g root -m 755 "${ROOT_SOURCE}/bin/streamvault" /usr/local/bin/streamvault',
+                      self.text)
+        command = (ROOT / "bin" / "streamvault").read_text(encoding="utf-8")
+        # Neither the files nor the branch name may come from the service user's repository.
+        self.assertRegex(command, r"(?m)^    refresh_cli$")
+        downloads = re.findall(r'"\$RAW_URL/([^"]+)"', command)
+        self.assertEqual(downloads, ["main/bin/streamvault", "main/scripts/recording-guard.sh"])
+        self.assertNotRegex(command, r'install .*"\$\{?APP_DIR')
+
+    @unittest.skipUnless(BASH, "needs bash")
+    def test_programs_of_the_service_user_leave_the_terminal_of_root(self):
+        for name in ROOT_SCRIPTS:
+            text = (ROOT / name).read_text(encoding="utf-8")
+            function = re.search(r"(?ms)^runuser\(\) \{.*?^\}$", text)
+            with self.subTest(script=name):
+                self.assertIsNotNone(function)
+                self.assertEqual(function.group(0), _runuser_function(), "the three scripts share one function")
+                self.assertNotIn("command runuser", text.replace(function.group(0), ""))
+                # "command runuser" is replaced by a printer of its arguments.
+                script = ("command() { printf '<%s>' \"$@\"; }\n" + function.group(0)
+                          + "\nrunuser -u sv -- git -C '/a b' pull")
+                result = subprocess.run([BASH, "-c", script], capture_output=True, text=True, timeout=60)
+                self.assertEqual(result.stdout,
+                                 '<runuser><-s></bin/sh><-c><exec "$@"><--><sv><sh><git><-C></a b><pull>',
+                                 result.stderr)
+
+    def run_on_a_terminal(self, body, answer=lambda output: None):
+        """Run a script as root on a new terminal; returns all of its output."""
+        import pty
+
+        with tempfile.TemporaryDirectory() as tmp:
+            script = Path(tmp) / "run.sh"
+            script.write_text(f"set -euo pipefail\n{_runuser_function()}\ncd /\n{body}\n", encoding="utf-8")
+            pid, terminal = pty.fork()
+            if pid == 0:
+                os.execvp("sudo", ["sudo", "-n", BASH, str(script)])
+            output = b""
+            while True:
+                if not select.select([terminal], [], [], 90)[0]:
+                    subprocess.run(["sudo", "-n", "kill", "-KILL", str(pid)], check=False)
+                    self.fail(f"no more output: {output!r}")
+                try:
+                    chunk = os.read(terminal, 4096)
+                except OSError:  # the terminal closes with its last program
+                    break
+                if not chunk:
+                    break
+                output += chunk
+                reply = answer(output)
+                if reply:
+                    os.write(terminal, reply)
+            os.waitpid(pid, 0)
+            os.close(terminal)
+        return output.decode()
+
+    @unittest.skipUnless(ROOT_BY_SUDO, "needs Linux and sudo without a password")
+    def test_redirected_programs_do_not_see_the_terminal_of_root(self):
+        look = ("/usr/bin/python3 -c \"import os; print('sees', [os.isatty(n) for n in (0, 1, 2)]); "
+                "os.open('/dev/tty', os.O_RDWR)\"")
+        for redirect in ("2>/dev/null", "</dev/null", "| cat"):
+            with self.subTest(redirect=redirect):
+                text = self.run_on_a_terminal(
+                    f"{{ runuser -u nobody -- {look}; }} {redirect} || true")
+                self.assertIn("sees [False, False, False]", text)
+                if redirect != "2>/dev/null":
+                    self.assertRegex(text, r"OSError.*/dev/tty", "no way back to the terminal of root")
+        text = self.run_on_a_terminal("x=$(runuser -u nobody -- sh -c 'echo out; echo err >&2; exit 7') "
+                                      "|| echo \"exit $? $x\"")
+        self.assertIn("err", text)
+        self.assertIn("exit 7 out", text)
+        self.assertIn("got input", self.run_on_a_terminal("runuser -u nobody -- sed 's/^/got /' <<<input"))
+
+    @unittest.skipUnless(ROOT_BY_SUDO, "needs Linux and sudo without a password")
+    def test_ctrl_c_ends_the_program_of_the_service_user(self):
+        for number, redirect in enumerate(("", "2>/dev/null", "</dev/null")):
+            seconds = f"30{number}.{os.getpid()}"
+
+            def interrupt(output, sent=[]):  # noqa: B006 - remembers the key press of this round
+                if b"started" in output and not sent:
+                    sent.append(True)
+                    return b"\x03"
+                return None
+
+            with self.subTest(redirect=redirect):
+                begin = time.monotonic()
+                self.run_on_a_terminal(
+                    f"runuser -u nobody -- sh -c 'echo started; exec sleep {seconds}' {redirect}", interrupt)
+                self.assertLess(time.monotonic() - begin, 20)
+                left = subprocess.run(["pgrep", "-f", f"^sleep {seconds}$"], capture_output=True, text=True)
+                self.assertEqual(left.stdout, "")
+
+    @unittest.skipUnless(ROOT_BY_SUDO, "needs Linux and sudo without a password")
+    def test_storage_commands_ask_on_a_terminal_of_their_own(self):
+        import pty
+
+        program = ("import getpass, os, sys; "
+                   "print('child', os.getuid() != 0, os.ttyname(0) if os.isatty(0) else 'none', flush=True); "
+                   "print('got', getpass.getpass('Secret: ') if os.isatty(1) else '-', flush=True); sys.exit(7)")
+        with tempfile.TemporaryDirectory() as tmp:
+            script = Path(tmp) / "run.sh"
+            script.write_text(_cli_functions() + '\nSERVICE_USER=nobody\ncd /\necho "root $(tty)"\n'
+                              f'as_service_user /usr/bin/python3 -c "{program}" || echo "exit $?"\n', encoding="utf-8")
+            pid, terminal = pty.fork()
+            if pid == 0:
+                os.execvp("sudo", ["sudo", "-n", BASH, str(script)])
+            output, answered = b"", False
+            while True:
+                if not select.select([terminal], [], [], 90)[0]:
+                    subprocess.run(["sudo", "-n", "kill", "-KILL", str(pid)], check=False)
+                    self.fail(f"no more output: {output!r}")
+                try:
+                    chunk = os.read(terminal, 4096)
+                except OSError:  # the terminal closes with its last program
+                    break
+                if not chunk:
+                    break
+                output += chunk
+                if not answered and b"Secret: " in output:
+                    os.write(terminal, b"pass word\n")
+                    answered = True
+            os.waitpid(pid, 0)
+            os.close(terminal)
+            text = output.decode()
+            root, child = re.search(r"root (/dev/\S+)", text), re.search(r"child True (/dev/\S+)", text)
+            self.assertTrue(root and child, text)
+            self.assertNotEqual(root.group(1), child.group(1))
+            self.assertIn("got pass word", text)
+            self.assertIn("exit 7", text)
+
+            # Without a terminal, for example in a cron job, nothing asks and output stays as it is.
+            result = subprocess.run(["sudo", "-n", BASH, str(script)], stdin=subprocess.DEVNULL,
+                                    capture_output=True, text=True, timeout=60)
+            self.assertIn("child True none\ngot -\nexit 7\n", result.stdout, result.stderr)
+
+    @unittest.skipUnless(BASH and shutil.which("cmp"), "needs bash and cmp")
+    def test_a_deploy_names_an_outdated_command(self):
+        vps = (ROOT / "scripts" / "streamvault_vps.sh").as_posix()
+        with tempfile.TemporaryDirectory() as tmp:
+            app = Path(tmp) / "app"
+            (app / "bin").mkdir(parents=True)
+            (app / "scripts").mkdir()
+            (app / "bin" / "streamvault").write_text("new", encoding="utf-8")
+            (app / "scripts" / "recording-guard.sh").write_text("new", encoding="utf-8")
+            cli, guard = Path(tmp) / "streamvault", Path(tmp) / "recording-guard.sh"
+            for command, helper, warned in ((None, None, False), ("new", None, True), ("new", "new", False),
+                                            ("old", "new", True), ("new", "old", True)):
+                for path, content in ((cli, command), (guard, helper)):
+                    if content is not None:
+                        path.write_text(content, encoding="utf-8")
+                script = (f'source "{vps}"; APP_DIR="{app.as_posix()}"; '
+                          f'check_cli "{cli.as_posix()}" "{guard.as_posix()}"')
+                result = subprocess.run([BASH, "-c", script], capture_output=True, text=True, timeout=60)
+                with self.subTest(command=command, helper=helper):
+                    self.assertEqual(result.returncode, 0, result.stderr)
+                    self.assertEqual("install.sh" in result.stdout, warned)
+
+    def test_the_installed_tree_is_not_a_source(self):
+        """It belongs to the service user; root would install its scripts from there."""
+        guard = self.text.index('"$(readlink -f "${SCRIPT_DIR}")/" == "$(readlink -m "${APP_DIR}")"/*')
+        self.assertLess(guard, self.text.index('ROOT_SOURCE="${SCRIPT_DIR}"'))
+        self.assertLess(guard, self.text.index("[1/8]"))
+
+    def test_every_variable_is_set(self):
+        """With "set -u" one forgotten assignment aborts half-way through an installation."""
+        shell = {"BASH_SOURCE", "EUID", "HOME", "HOSTNAME", "PATH", "PWD", "UID", "USER", "SUDO_USER"}
+        for name in ("install.sh", "bin/streamvault"):
+            text = re.sub(r"(?m)^\s*#.*$", "", (ROOT / name).read_text(encoding="utf-8"))
+            text = re.sub(r"\\\$", "", text)
+            used = set(re.findall(r"\$\{?([A-Z][A-Z0-9_]+)(?![A-Z0-9_]|:-|:\+|-)", text))
+            known = set(re.findall(r"\b([A-Z][A-Z0-9_]+)\+?=", text))
+            known |= set(re.findall(r"\bfor ([A-Z][A-Z0-9_]+) in\b", text))
+            known |= set(re.findall(r"\bread [^\n;|]*?\b([A-Z][A-Z0-9_]+)\b", text))
+            with self.subTest(script=name):
+                self.assertEqual(used - known - shell, set())
 
     def test_initial_password_is_not_printed(self):
         self.assertNotIn("Password: ${INITIAL_PASS}", self.text)

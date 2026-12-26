@@ -8,7 +8,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: StreamVault VERSION\n"
 "Report-Msgid-Bugs-To: EMAIL@ADDRESS\n"
-"POT-Creation-Date: 2026-12-24 13:28+0100\n"
+"POT-Creation-Date: 2026-12-26 18:58+0100\n"
 "PO-Revision-Date: 2026-11-03 19:31+0100\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language: zh_Hans\n"
@@ -17,7 +17,7 @@ msgstr ""
 "MIME-Version: 1.0\n"
 "Content-Type: text/plain; charset=utf-8\n"
 "Content-Transfer-Encoding: 8bit\n"
-"Generated-By: Babel 2.18.0\n"
+"Generated-By: Babel 2.19.0\n"
 
 #, python-format
 msgid "%(channel)s added (%(mode)s)."
@@ -92,6 +92,14 @@ msgstr "%(days)s 天前"
 #, python-format
 msgid "%(field)s is missing."
 msgstr "缺少 %(field)s。"
+
+#, python-format
+msgid "%(ip)s is banned."
+msgstr "已封禁 %(ip)s。"
+
+#, python-format
+msgid "%(ip)s is no longer banned."
+msgstr "已解除对 %(ip)s 的封禁。"
 
 #, python-format
 msgid "%(minutes)s min ago"
@@ -519,6 +527,10 @@ msgstr "徽章同步已开始。"
 msgid "Ban"
 msgstr "封禁"
 
+#, python-format
+msgid "Ban %(ip)s permanently? Nobody can sign in from this address any more."
+msgstr "永久封禁 %(ip)s？此后任何人都无法从该地址登录。"
+
 msgid "Ban IP"
 msgstr "封禁 IP"
 
@@ -805,6 +817,9 @@ msgstr "复制"
 
 msgid "Copy link"
 msgstr "复制链接"
+
+msgid "Copy this link:"
+msgstr "复制此链接："
 
 msgid "Could not create clip."
 msgstr "无法创建剪辑。"
@@ -3197,6 +3212,9 @@ msgstr "无法加载 Twitch 直播。"
 msgid "Type"
 msgstr "类型"
 
+msgid "Unban"
+msgstr "解除封禁"
+
 msgid "Unchanged."
 msgstr "未更改。"
 
@@ -3462,6 +3480,9 @@ msgstr "昨天 %(time)s"
 
 msgid "You can agree now."
 msgstr "现在可以同意了。"
+
+msgid "You cannot ban your own IP address."
+msgstr "您不能封禁自己的 IP 地址。"
 
 msgid "You cannot deactivate your own administrator account."
 msgstr "不能停用你自己的管理员账户。"

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+import threading
 import urllib.parse
 from typing import Iterable, Optional
 
@@ -33,6 +34,21 @@ except Exception:  # pragma: no cover - exercised only when boto3 is missing
     BotoCoreError = Exception
     # An empty tuple keeps isinstance() checks valid when boto3 is absent.
     ClientError = ()
+
+
+def _summed_progress(progress: ProgressCallback, total: int):
+    """boto3 reports the bytes since the last call, from several threads."""
+    lock = threading.Lock()
+    done = 0
+
+    def callback(bytes_amount):
+        nonlocal done
+        with lock:
+            done += int(bytes_amount)
+            current = done
+        progress(min(total, current) if total else current, total)
+
+    return callback
 
 
 class S3Provider(StorageProvider):
@@ -184,10 +200,7 @@ class S3Provider(StorageProvider):
     ) -> dict:
         size = file_size(local_path)
         key = self._key(remote_path)
-        callback = None
-        if progress:
-            def callback(bytes_amount):
-                progress(min(size, int(bytes_amount)), size)
+        callback = _summed_progress(progress, size) if progress else None
 
         try:
             client = self._client()
@@ -223,10 +236,7 @@ class S3Provider(StorageProvider):
         key = self._key(remote_path)
         tmp_path = f"{dest_path}.part"
         os.makedirs(os.path.dirname(os.path.abspath(dest_path)), exist_ok=True)
-        callback = None
-        if progress:
-            def callback(bytes_amount):
-                progress(int(bytes_amount), 0)
+        callback = _summed_progress(progress, 0) if progress else None
         try:
             client = self._client()
             client.download_file(

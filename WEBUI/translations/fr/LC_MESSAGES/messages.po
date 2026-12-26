@@ -8,7 +8,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: StreamVault VERSION\n"
 "Report-Msgid-Bugs-To: EMAIL@ADDRESS\n"
-"POT-Creation-Date: 2026-12-24 13:28+0100\n"
+"POT-Creation-Date: 2026-12-26 18:58+0100\n"
 "PO-Revision-Date: 2026-11-03 19:31+0100\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language: fr\n"
@@ -17,7 +17,7 @@ msgstr ""
 "MIME-Version: 1.0\n"
 "Content-Type: text/plain; charset=utf-8\n"
 "Content-Transfer-Encoding: 8bit\n"
-"Generated-By: Babel 2.18.0\n"
+"Generated-By: Babel 2.19.0\n"
 
 #, python-format
 msgid "%(channel)s added (%(mode)s)."
@@ -94,6 +94,14 @@ msgstr "il y a %(days)s jours"
 #, python-format
 msgid "%(field)s is missing."
 msgstr "%(field)s est manquant."
+
+#, python-format
+msgid "%(ip)s is banned."
+msgstr "%(ip)s est bloquée."
+
+#, python-format
+msgid "%(ip)s is no longer banned."
+msgstr "%(ip)s n’est plus bloquée."
 
 #, python-format
 msgid "%(minutes)s min ago"
@@ -548,6 +556,10 @@ msgstr "Synchronisation des badges démarrée."
 msgid "Ban"
 msgstr "Bannir"
 
+#, python-format
+msgid "Ban %(ip)s permanently? Nobody can sign in from this address any more."
+msgstr "Bloquer définitivement %(ip)s ? Plus personne ne pourra se connecter depuis cette adresse."
+
 msgid "Ban IP"
 msgstr "Bannir l'IP"
 
@@ -842,6 +854,9 @@ msgstr "Copier"
 
 msgid "Copy link"
 msgstr "Copier le lien"
+
+msgid "Copy this link:"
+msgstr "Copiez ce lien :"
 
 msgid "Could not create clip."
 msgstr "Impossible de créer le clip."
@@ -2085,7 +2100,9 @@ msgstr "Hors ligne"
 
 #, python-format
 msgid "Nothing was stopped: no source of %(archive)s is being recorded."
-msgstr "Rien n’a été arrêté : aucune source de %(archive)s n’est en cours d’enregistrement."
+msgstr ""
+"Rien n’a été arrêté : aucune source de %(archive)s n’est en cours "
+"d’enregistrement."
 
 msgid "November"
 msgstr "Novembre"
@@ -3386,6 +3403,9 @@ msgstr "Impossible de charger les streams Twitch."
 msgid "Type"
 msgstr "Type"
 
+msgid "Unban"
+msgstr "Débloquer"
+
 msgid "Unchanged."
 msgstr "Inchangé."
 
@@ -3659,6 +3679,9 @@ msgstr "Hier, %(time)s"
 
 msgid "You can agree now."
 msgstr "Vous pouvez maintenant accepter."
+
+msgid "You cannot ban your own IP address."
+msgstr "Vous ne pouvez pas bloquer votre propre adresse IP."
 
 msgid "You cannot deactivate your own administrator account."
 msgstr "Vous ne pouvez pas désactiver votre propre compte administrateur."

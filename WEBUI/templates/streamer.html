@@ -41,9 +41,9 @@
         <div>
           <h2 class="nebula-profile-name">{{ display_name or streamer }}</h2>
           <div class="nebula-profile-tags">
-            <span class="ui-status-indicator {% if online %}is-recording{% endif %}">
+            <span class="ui-status-indicator {% if online or twitch_live %}is-recording{% endif %}">
               <span class="ui-pulse-dot"></span>
-              {% if online %}ON AIR{% else %}OFFLINE{% endif %}
+              {% if online or twitch_live %}ON AIR{% else %}OFFLINE{% endif %}
             </span>
             {% if online %}<span class="ui-pill ui-pill-live">{{ _('Recording active') }}</span>{% endif %}
             <span>•</span>
@@ -550,9 +550,6 @@ document.addEventListener('DOMContentLoaded', updateWatchStates);
   </script>
   {% endif %}
 
-{% endblock %}
-
-
   <!-- Instant Client-Side Live Filter -->
 
   <script nonce="{{ csp_nonce() }}">
@@ -612,3 +609,4 @@ document.addEventListener('DOMContentLoaded', updateWatchStates);
     }
   })();
   </script>
+{% endblock %}

@@ -81,6 +81,7 @@ SKIP_DIRS = {
     ".ruff_cache",
     "__pycache__",
     "bin",
+    "chat_chunks",  # replay cache cut from the chat logs
     "content",
     "core",
     "docs",
@@ -1029,11 +1030,7 @@ def media_aliases(streamer) -> set[str]:
         return set()
 
     def variants(name: str) -> set[str]:
-        out = set()
-        for item in (name, name.lower()):
-            base = item.rstrip("_")
-            out.update({item, base, f"{base}_"} if base else {item})
-        return out
+        return database.archive_aliases(name) | database.archive_aliases(name.lower())
 
     pairs = [
         (str(conf.get("name") or "").strip(), str(conf.get("archive_name") or "").strip())
@@ -1347,6 +1344,24 @@ def run_upload(payload: dict) -> dict:
     return {"ok": True, "remote_path": obj["remote_path"], "size": stat.st_size}
 
 
+def _deleted_remotely_on_purpose(obj: dict) -> bool:
+    """True while the local file is still the one whose cloud copy was deleted.
+
+    The automatic sync must not undo that deletion. A manual upload still can,
+    and so does a local file that changed since.
+    """
+    if not obj.get("remote_deleted_at"):
+        return False
+    try:
+        info = os.stat(local_abs_path(obj["local_path"]))
+    except OSError:
+        return False
+    return (
+        int(obj.get("local_size") or 0) == info.st_size
+        and abs(float(obj.get("local_mtime") or 0) - info.st_mtime) < 1.0
+    )
+
+
 def run_sync(payload: dict) -> dict:
     provider_id = _clean_provider_id(payload.get("provider_id"))
     streamer = str(payload.get("streamer") or "").strip() or None
@@ -1367,6 +1382,9 @@ def run_sync(payload: dict) -> dict:
                 if str(existing.get("remote_path") or "") == remote_path_for(provider_row, rel):
                     skipped += 1
                     continue
+            if existing and _deleted_remotely_on_purpose(existing):
+                skipped += 1
+                continue
             if candidates >= max_files:
                 break
             candidates += 1

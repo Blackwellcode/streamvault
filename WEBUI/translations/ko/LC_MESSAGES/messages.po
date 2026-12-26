@@ -8,7 +8,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: StreamVault VERSION\n"
 "Report-Msgid-Bugs-To: EMAIL@ADDRESS\n"
-"POT-Creation-Date: 2026-12-24 13:28+0100\n"
+"POT-Creation-Date: 2026-12-26 18:58+0100\n"
 "PO-Revision-Date: 2026-11-03 19:31+0100\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language: ko\n"
@@ -17,7 +17,7 @@ msgstr ""
 "MIME-Version: 1.0\n"
 "Content-Type: text/plain; charset=utf-8\n"
 "Content-Transfer-Encoding: 8bit\n"
-"Generated-By: Babel 2.18.0\n"
+"Generated-By: Babel 2.19.0\n"
 
 #, python-format
 msgid "%(channel)s added (%(mode)s)."
@@ -94,6 +94,14 @@ msgstr "%(days)s일 전"
 #, python-format
 msgid "%(field)s is missing."
 msgstr "%(field)s이(가) 없습니다."
+
+#, python-format
+msgid "%(ip)s is banned."
+msgstr "%(ip)s 주소를 차단했습니다."
+
+#, python-format
+msgid "%(ip)s is no longer banned."
+msgstr "%(ip)s 주소의 차단을 해제했습니다."
 
 #, python-format
 msgid "%(minutes)s min ago"
@@ -523,6 +531,10 @@ msgstr "배지 동기화를 시작했습니다."
 msgid "Ban"
 msgstr "차단"
 
+#, python-format
+msgid "Ban %(ip)s permanently? Nobody can sign in from this address any more."
+msgstr "%(ip)s 주소를 영구적으로 차단할까요? 이 주소에서는 더 이상 아무도 로그인할 수 없습니다."
+
 msgid "Ban IP"
 msgstr "IP 차단"
 
@@ -809,6 +821,9 @@ msgstr "복사"
 
 msgid "Copy link"
 msgstr "링크 복사"
+
+msgid "Copy this link:"
+msgstr "이 링크를 복사하세요:"
 
 msgid "Could not create clip."
 msgstr "클립을 만들 수 없습니다."
@@ -3213,6 +3228,9 @@ msgstr "Twitch 스트림을 불러올 수 없습니다."
 msgid "Type"
 msgstr "유형"
 
+msgid "Unban"
+msgstr "차단 해제"
+
 msgid "Unchanged."
 msgstr "변경 사항 없음."
 
@@ -3478,6 +3496,9 @@ msgstr "어제 %(time)s"
 
 msgid "You can agree now."
 msgstr "이제 동의할 수 있습니다."
+
+msgid "You cannot ban your own IP address."
+msgstr "자신의 IP 주소는 차단할 수 없습니다."
 
 msgid "You cannot deactivate your own administrator account."
 msgstr "자신의 관리자 계정은 비활성화할 수 없습니다."

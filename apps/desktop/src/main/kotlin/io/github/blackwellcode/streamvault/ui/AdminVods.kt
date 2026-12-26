@@ -119,7 +119,7 @@ private fun VodRow(v: Vod, idle: Boolean, vm: AdminViewModel, ask: (Confirmation
         OutlinedButton(onClick = { edit = if (edit == VodEdit.Rename) null else VodEdit.Rename }, enabled = idle) { Text("Rename") }
         OutlinedButton(
             onClick = {
-                ask(Confirmation("Remuxen?", "${v.name} will be repackaged (audio unchanged). This runs in the background.", "Remux") {
+                ask(Confirmation("Remux?", "${v.name} will be repackaged (audio unchanged). This runs in the background.", "Remux") {
                     vm.remuxVod(v, reencodeAudio = false)
                 })
             },

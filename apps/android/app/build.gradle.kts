@@ -4,7 +4,7 @@ plugins {
 }
 
 // Release builds pass the version of the Git tag: -PappVersion=1.2.3
-val appVersion = providers.gradleProperty("appVersion").getOrElse("0.4.1")
+val appVersion = providers.gradleProperty("appVersion").getOrElse("0.4.2")
 val appVersionCode = appVersion.split(".").map(String::toInt).let { (major, minor, patch) ->
     require(minor < 100 && patch < 100) { "appVersion $appVersion does not fit into the version code" }
     major * 10_000 + minor * 100 + patch

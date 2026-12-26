@@ -17,6 +17,7 @@ import time
 from collections import deque
 
 from core import config
+from core.mp4_utils import correct_aac_profile
 
 logger = logging.getLogger(__name__)
 
@@ -930,6 +931,7 @@ def extract_vod_range(
         if _output_ok(output_path):
             actual = probe_duration_sec(output_path)
             if _duration_plausible_for_copy(actual, duration_sec):
+                correct_aac_profile(output_path)
                 return True
             logger.info(
                 "VOD stream-copy duration implausible (got %.2fs want ~%.2fs); re-encoding",

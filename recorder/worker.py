@@ -18,7 +18,7 @@ from core import database
 from core.database import get_db, init_db
 from core.mp4_utils import (
     BROWSER_MP4_MOVFLAGS,
-    finalize_if_fragmented,
+    finalize_mp4,
     is_archive_mp4_filename,
     is_transient_media_filename,
 )
@@ -735,6 +735,8 @@ def process_delete_folder(payload):
             continue
         if streamer:
             for cand in (streamer, streamer + "_", streamer + "__", streamer.rstrip("_")):
+                if _is_other_archive(streamer, cand):
+                    continue
                 extra = os.path.join(root, cand)
                 if extra and _is_direct_child(root, extra):
                     _rm_tree(extra)
@@ -747,7 +749,8 @@ def process_delete_folder(payload):
                 pdata = json.load(pf)
             del_keys = [k for k in pdata.keys() if k.lower().strip() == streamer.lower().strip() or k.lower().strip().rstrip("_") == streamer.lower().strip().rstrip("_")]
             for dk in del_keys:
-                del pdata[dk]
+                if not _is_other_archive(streamer, dk.strip()):
+                    del pdata[dk]
             with open(profiles_path, "w", encoding="utf-8") as pf:
                 json.dump(pdata, pf, indent=2, ensure_ascii=False)
     except Exception as exc:
@@ -767,6 +770,19 @@ def process_delete_folder(payload):
         logging.warning("DB table cleanup for %s failed: %s", streamer, exc)
 
     return ok and not os.path.exists(folder_path)
+
+
+def _is_other_archive(streamer, spelling):
+    """True when "name_" is a channel or folder of its own next to the deleted "name"."""
+    if spelling.lower() == streamer.strip().lower():
+        return False
+    if os.path.isdir(os.path.join(config.BASE_DIR, spelling)):
+        return True
+    try:
+        return bool(database.archive_owners(spelling)[spelling] - {streamer})
+    except database.DB_ACCESS_ERRORS as exc:
+        logging.warning("Files of %s kept, channel list unreadable: %s", spelling, exc)
+        return True
 
 
 def _is_direct_child(parent, path):
@@ -1043,6 +1059,26 @@ def _is_remuxable_vod_filename(filename):
     return False
 
 
+def _acquire_remux_lock(lock_path):
+    """Take the lock file; one left behind by a killed worker is replaced."""
+    for _attempt in range(2):
+        try:
+            os.close(os.open(lock_path, os.O_CREAT | os.O_EXCL | os.O_WRONLY))
+            return True
+        except FileExistsError:
+            try:
+                if time.time() - os.path.getmtime(lock_path) <= REMUX_FILE_TIMEOUT_SEC + 300:
+                    return False
+                os.remove(lock_path)
+                logging.warning("Stale remux lock removed: %s", lock_path)
+            except FileNotFoundError:
+                continue
+            except OSError as exc:
+                logging.warning("Stale remux lock %s not removed: %s", lock_path, exc)
+                return False
+    return False
+
+
 def _remux_file(path, reencode_audio, output_path=None):
     ffmpeg = shutil.which("ffmpeg") or "ffmpeg"
     final_path = output_path or path
@@ -1050,10 +1086,7 @@ def _remux_file(path, reencode_audio, output_path=None):
         final_path = os.path.splitext(path)[0] + ".mp4"
     tmp_path = f"{final_path}.remux.mp4"
     lock_path = f"{path}.remux.lock"
-    try:
-        fd = os.open(lock_path, os.O_CREAT | os.O_EXCL | os.O_WRONLY)
-        os.close(fd)
-    except FileExistsError:
+    if not _acquire_remux_lock(lock_path):
         return False, "Remux already running"
 
     try:
@@ -1084,7 +1117,7 @@ def _remux_file(path, reencode_audio, output_path=None):
                         pass
                 return False, (result.stderr.strip() or "FFmpeg error")
             try:
-                finalize_if_fragmented(tmp_path)
+                finalize_mp4(tmp_path)
             except Exception as exc:
                 if os.path.exists(tmp_path):
                     try:

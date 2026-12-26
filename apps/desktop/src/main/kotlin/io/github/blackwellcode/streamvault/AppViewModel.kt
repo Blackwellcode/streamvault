@@ -82,6 +82,7 @@ class AppViewModel(
 
     /** At most one running request per list; new requests cancel the previous one. */
     private var loginJob: Job? = null
+    private var logoutJob: Job? = null
     private var recentJob: Job? = null
     private var channelsJob: Job? = null
     private var channelVodsJob: Job? = null
@@ -129,9 +130,11 @@ class AppViewModel(
             return
         }
         cancelLoads()
-        useServer(address)
         _state.update { it.copy(login = LoginUiState(busy = true)) }
         loginJob = viewModelScope.launch {
+            // A sign-out still in progress belongs to the old server and clears the old account's data.
+            logoutJob?.join()
+            useServer(address)
             val message = when (val r = client.login(username.trim(), password)) {
                 LoginResult.Success -> null
                 LoginResult.TermsRequired -> null
@@ -142,6 +145,7 @@ class AppViewModel(
             if (message != null) {
                 _state.update { it.copy(login = LoginUiState(error = message)) }
             } else {
+                withContext(Dispatchers.IO) { positions.switchOwner(address.toString(), username) }
                 _state.value = AppUiState(loggedIn = true)
                 refresh()
             }
@@ -152,8 +156,9 @@ class AppViewModel(
         loginJob?.cancel()
         cancelLoads()
         _state.value = AppUiState(loggedIn = false)
-        viewModelScope.launch {
+        logoutJob = viewModelScope.launch {
             client.logout()
+            withContext(Dispatchers.IO) { positions.clear() }
             val loader = SingletonImageLoader.get(PlatformContext.INSTANCE)
             loader.memoryCache?.clear()
             withContext(Dispatchers.IO) { loader.diskCache?.clear() }

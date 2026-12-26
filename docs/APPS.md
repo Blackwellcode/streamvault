@@ -101,7 +101,11 @@ Get-FileHash .\StreamVault-Windows-Setup.exe -Algorithm SHA256
 `msiexec /i StreamVault-Windows.msi /qn`.
 
 **Update:** run the setup of the new release. **Uninstall:** Windows Settings →
-Apps → StreamVault.
+Apps → StreamVault. Turn off *Start with Windows* and sign out in the app first.
+Your clips in `Videos\StreamVault`, the app data in
+`%LOCALAPPDATA%\StreamVault-Desktop` and the registry key for `streamvault://`
+links (`HKCU\Software\Classes\streamvault`) stay; delete them if you no longer
+want them.
 
 ### What it does
 

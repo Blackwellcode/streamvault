@@ -796,7 +796,7 @@
     const payload = {
       username: document.getElementById('add-user-name').value.trim(),
       email: document.getElementById('add-user-email').value.trim(),
-      password: document.getElementById('add-user-pass').value.trim(),
+      password: document.getElementById('add-user-pass').value,
       group_id: parseInt(document.getElementById('add-user-group').value, 10),
       active: document.getElementById('add-user-active').checked
     };
@@ -823,7 +823,7 @@
     const payload = {
       new_name: document.getElementById('edit-user-name').value.trim(),
       email: document.getElementById('edit-user-email').value.trim(),
-      password: document.getElementById('edit-user-pass').value.trim(),
+      password: document.getElementById('edit-user-pass').value,
       group_id: parseInt(document.getElementById('edit-user-group').value, 10),
       active: document.getElementById('edit-user-active').checked
     };

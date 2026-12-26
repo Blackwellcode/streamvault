@@ -82,7 +82,7 @@ python -m WEBUI.webui
 ```
 streamvault/
 ├── bin/
-│   └── streamvault             # Global bash CLI wrapper (/usr/local/bin/streamvault)
+│   └── streamvault             # Management command; root-owned copy in /usr/local/bin
 ├── core/
 │   ├── channels.py             # Channel loaders + is_youtube_host (shared by WebUI and recorder)
 │   ├── config.py               # Env parsing, default directories (BASE_DIR, HLS_ROOT, etc.)

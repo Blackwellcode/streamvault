@@ -442,6 +442,8 @@ fun main(args: Array<String>) {
                 leaveFullscreen()
                 miniPlayer = true
                 val shrink = {
+                    // Before the size: otherwise the window stays at its normal minimum and hangs off the screen.
+                    window.minimumSize = Dimension(1, 1)
                     val gc = window.graphicsConfiguration
                     val insets = Toolkit.getDefaultToolkit().getScreenInsets(gc)
                     val area = ScreenArea(

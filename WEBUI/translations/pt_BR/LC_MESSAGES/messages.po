@@ -8,7 +8,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: StreamVault VERSION\n"
 "Report-Msgid-Bugs-To: EMAIL@ADDRESS\n"
-"POT-Creation-Date: 2026-12-24 13:28+0100\n"
+"POT-Creation-Date: 2026-12-26 18:58+0100\n"
 "PO-Revision-Date: 2026-11-03 19:31+0100\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language: pt_BR\n"
@@ -17,7 +17,7 @@ msgstr ""
 "MIME-Version: 1.0\n"
 "Content-Type: text/plain; charset=utf-8\n"
 "Content-Transfer-Encoding: 8bit\n"
-"Generated-By: Babel 2.18.0\n"
+"Generated-By: Babel 2.19.0\n"
 
 #, python-format
 msgid "%(channel)s added (%(mode)s)."
@@ -94,6 +94,14 @@ msgstr "há %(days)s dias"
 #, python-format
 msgid "%(field)s is missing."
 msgstr "%(field)s está faltando."
+
+#, python-format
+msgid "%(ip)s is banned."
+msgstr "%(ip)s está bloqueado."
+
+#, python-format
+msgid "%(ip)s is no longer banned."
+msgstr "%(ip)s não está mais bloqueado."
 
 #, python-format
 msgid "%(minutes)s min ago"
@@ -551,6 +559,10 @@ msgstr "Sincronização de badges iniciada."
 msgid "Ban"
 msgstr "Banir"
 
+#, python-format
+msgid "Ban %(ip)s permanently? Nobody can sign in from this address any more."
+msgstr "Bloquear %(ip)s permanentemente? Ninguém mais poderá entrar a partir deste endereço."
+
 msgid "Ban IP"
 msgstr "Banir IP"
 
@@ -843,6 +855,9 @@ msgstr "Copiar"
 
 msgid "Copy link"
 msgstr "Copiar link"
+
+msgid "Copy this link:"
+msgstr "Copie este link:"
 
 msgid "Could not create clip."
 msgstr "Não foi possível criar o clipe."
@@ -3367,6 +3382,9 @@ msgstr "Não foi possível carregar as transmissões da Twitch."
 msgid "Type"
 msgstr "Tipo"
 
+msgid "Unban"
+msgstr "Desbloquear"
+
 msgid "Unchanged."
 msgstr "Inalterado."
 
@@ -3638,6 +3656,9 @@ msgstr "Ontem, %(time)s"
 
 msgid "You can agree now."
 msgstr "Agora você pode aceitar."
+
+msgid "You cannot ban your own IP address."
+msgstr "Você não pode bloquear seu próprio endereço IP."
 
 msgid "You cannot deactivate your own administrator account."
 msgstr "Você não pode desativar sua própria conta de administrador."

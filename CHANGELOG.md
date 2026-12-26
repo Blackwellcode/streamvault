@@ -5,6 +5,78 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.4.2] - 2026-12-26
+
+Fixes from a test of 0.4.1 with real recordings, both apps and a review of the
+rights on the server.
+
+### Upgrading from 0.4.1
+
+- Run `sudo ./install.sh` once from a fresh clone, or `sudo streamvault update`
+  twice. Only then does the `streamvault` command belong to root instead of the
+  service user. `scripts/streamvault_vps.sh deploy` alone does not change it.
+- Installed by hand? Run `sudo chown root:root /opt/streamvault /var/lib/streamvault`,
+  then `cd /opt/streamvault` and
+  `sudo install -d -o streamvault -g streamvault .cache .gunicorn`.
+- If you have two channels whose names differ only in a `_` at the end, check who
+  may see them: a permission for `name` no longer includes the channel `name_`.
+  If only `name_` is a channel, the first start moves permissions to that name.
+- Existing recordings that Android refuses to play need one remux: in the
+  Windows app, open Admin, choose the recording and press "Remux". New ones are
+  correct from the start.
+- Parts of the chat replay cache (`chat_chunks`) that were already uploaded to
+  a cloud storage stay there. Delete them in the cloud if you like.
+
+### Security
+
+- The `streamvault` command and its helper are root-owned copies and are renewed
+  only from the `main` branch of this repository. Before, the service user could
+  change what an administrator runs as root. `install.sh` refuses to run from
+  the installed folder for the same reason.
+- Normal accounts could open videos in internal folders such as `files`, also
+  through other spellings of the name. Only administrators can now.
+- Programs of the service user run apart from the terminal of root, so they cannot
+  type commands into it. `streamvault storage` asks on a terminal of its own.
+- `/opt/streamvault` belongs to root, and root no longer writes into the folders of
+  the service user, runs its Python or opens its database. A link or a command placed
+  there could change the system.
+- Channels whose names differ only in a `_` at the end no longer share permissions,
+  visibility or pictures, and deleting one keeps the files of the other.
+- Names from the address cannot lead the chat replay or channel pictures to other
+  folders.
+- The channel restriction of a group now applies to every role.
+- The cookie of a deleted account no longer opens a new account of the same name.
+- The media address of a share with a view limit works only after a counted view,
+  for up to 12 hours.
+- Taking the user management away from an account's group also takes the
+  administrator role away when it is done in the app.
+
+### Fixed
+
+- Recording works with FFmpeg 9, which dropped two options StreamVault used.
+- Recordings and clips whose stream labels its sound wrongly play on Android.
+- An interrupted recording is saved, also when the channel was removed or no
+  longer records. Short recordings and those made with `AUTO_REMUX` off appear
+  in the archive.
+- A remux is no longer blocked forever by a worker that was killed.
+- New recordings and clips show up at once in all web processes.
+- Players on the website resume where you stopped. The mobile chat no longer
+  polls several times at once, and "Loading chat…" goes away.
+- Share buttons work without HTTPS: the link is shown for copying.
+- A live channel that is not being recorded is no longer shown as offline.
+- Administrators can lift the ban of an IPv6 network, cannot ban themselves, and
+  stay signed in after renaming their own account. Spaces at the start or end of
+  a password count.
+- Lifting a ban also clears the failed logins, so the address is not banned again at
+  once. Signing out after the session ended leads to the login instead of an error.
+- Loading the chat badges no longer opens thousands of connections.
+- Cloud storage: OneDrive uploads of small files, renewed sign-ins at Google Drive
+  and OneDrive, S3 progress. A copy you deleted in the cloud is not uploaded
+  again, and neither is the chat replay cache.
+- Windows app: the mini player stays on its screen, and signing out also clears
+  the playback positions on the PC.
+- Apps: a finished clip can be downloaded.
+
 ## [0.4.1] - 2026-12-24
 
 First release with the Android and Windows apps. 0.4.0 exists only as a tag and

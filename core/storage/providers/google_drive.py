@@ -183,8 +183,10 @@ class GoogleDriveProvider(StorageProvider):
 
     def _api(self, method: str, path: str, **kwargs):
         url = path if path.startswith("http") else f"{DRIVE_API}{path}"
+        # Kept apart from kwargs: the retry must not send the first token again.
+        extra = kwargs.pop("headers", None) or {}
         for attempt in range(2):
-            kwargs["headers"] = self._headers(**(kwargs.get("headers") or {}))
+            kwargs["headers"] = self._headers(**extra)
             response = http.request(method, url, provider=self.type_id, **kwargs)
             if response.status_code == 401 and attempt == 0:
                 close_quietly(response, provider=self.type_id)
