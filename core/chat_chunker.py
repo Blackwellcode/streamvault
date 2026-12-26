@@ -9,6 +9,7 @@ import json
 import logging
 import math
 import threading
+import time
 from typing import Optional, Dict, Any, List
 
 logger = logging.getLogger("streamvault.chat_chunker")
@@ -16,7 +17,9 @@ logger = logging.getLogger("streamvault.chat_chunker")
 CHUNK_DURATION_SEC = 600  # 10 minutes per chunk
 CHAT_CHUNKS_DIRNAME = "chat_chunks"
 ACTIVITY_BIN_SEC = 10  # resolution of the chat activity shown under the player
-MAX_ACTIVITY_SEC = 7 * 24 * 3600  # a broken timestamp must not grow the list without limit
+MAX_CHAT_SEC = 7 * 24 * 3600  # a later message has a broken timestamp and would create endless chunks
+REPLACE_ATTEMPTS = 10
+REPLACE_WAIT_SEC = 0.02
 
 
 def get_chunks_dir(base_data_dir: str, streamer: str, vod_filename: str) -> str:
@@ -33,13 +36,26 @@ def get_chunks_dir(base_data_dir: str, streamer: str, vod_filename: str) -> str:
     return os.path.join(base_data_dir, folder, CHAT_CHUNKS_DIRNAME, base_name)
 
 
-def _write_json(path: str, payload: Any) -> None:
-    """Replace path in one step: other requests read these files while a recording is still growing."""
+def _write_json(path: str, payload: Any) -> bool:
+    """Replace path in one step: other requests read these files while a recording is still growing.
+
+    Windows refuses to replace a file while another request reads it. Returns False
+    if it stays in use; the previous version is then still in place.
+    """
     tmp_path = f"{path}.{os.getpid()}-{threading.get_ident()}.tmp"
     try:
         with open(tmp_path, "w", encoding="utf-8") as out_f:
             json.dump(payload, out_f, separators=(",", ":"))
-        os.replace(tmp_path, path)
+        for attempt in range(1, REPLACE_ATTEMPTS + 1):
+            try:
+                os.replace(tmp_path, path)
+                return True
+            except PermissionError as exc:
+                if attempt == REPLACE_ATTEMPTS:
+                    logger.warning("%s is in use, keeping the previous version: %s", path, exc)
+                else:
+                    time.sleep(REPLACE_WAIT_SEC)
+        return False
     finally:
         if os.path.exists(tmp_path):
             os.unlink(tmp_path)
@@ -105,16 +121,15 @@ def ensure_chat_chunks(
                 except (TypeError, ValueError):
                     continue
 
-                if not math.isfinite(rel_sec) or rel_sec < 0:
+                if not math.isfinite(rel_sec) or not 0 <= rel_sec < MAX_CHAT_SEC:
                     continue
 
                 chunk_idx = int(rel_sec // CHUNK_DURATION_SEC)
                 if chunk_idx not in chunks:
                     chunks[chunk_idx] = []
                 chunks[chunk_idx].append(data)
-                if rel_sec < MAX_ACTIVITY_SEC:
-                    activity_idx = int(rel_sec // ACTIVITY_BIN_SEC)
-                    activity[activity_idx] = activity.get(activity_idx, 0) + 1
+                activity_idx = int(rel_sec // ACTIVITY_BIN_SEC)
+                activity[activity_idx] = activity.get(activity_idx, 0) + 1
                 total_messages += 1
 
         # One bad line is normally the half-written tail of a log that is still
@@ -128,10 +143,11 @@ def ensure_chat_chunks(
         max_chunk = max(chunks.keys()) if chunks else -1
         total_chunks = max_chunk + 1
 
+        complete = True
         for c_idx in range(total_chunks):
             chunk_msgs = chunks.get(c_idx, [])
             c_file = os.path.join(chunks_dir, f"chunk_{c_idx}.json")
-            _write_json(c_file, chunk_msgs)
+            complete = _write_json(c_file, chunk_msgs) and complete
 
         meta = {
             "ok": True,
@@ -143,7 +159,9 @@ def ensure_chat_chunks(
             "activity_bin": ACTIVITY_BIN_SEC,
             "activity": [activity.get(i, 0) for i in range(max(activity, default=-1) + 1)],
         }
-        _write_json(meta_path, meta)
+        # Without a fresh meta.json the next request rebuilds, so a kept old chunk does not stay.
+        if complete:
+            _write_json(meta_path, meta)
 
         logger.info(
             f"Generated {total_chunks} chat chunks ({total_messages} msgs) for {streamer}/{vod_filename}"

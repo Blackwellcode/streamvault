@@ -484,16 +484,59 @@ class ChatChunkActivityTests(unittest.TestCase):
             self.assertEqual(json.load(handle), [1])
         self.assertEqual([name for name in os.listdir(self.base) if name.endswith(".tmp")], [])
 
-    def test_timestamp_beyond_max_activity_is_counted_but_does_not_extend_the_list(self):
+    def test_file_in_use_is_retried(self):
+        from core import chat_chunker
+
+        path = os.path.join(self.base, "chunk_0.json")
+        real_replace = os.replace
+        with mock.patch.object(chat_chunker, "REPLACE_WAIT_SEC", 0), mock.patch.object(
+                chat_chunker.os, "replace",
+                side_effect=[PermissionError(13, "in use"), mock.DEFAULT], wraps=real_replace):
+            self.assertTrue(chat_chunker._write_json(path, [1]))
+        with open(path, encoding="utf-8") as handle:
+            self.assertEqual(json.load(handle), [1])
+
+    def test_chunk_that_stays_in_use_is_written_by_the_next_request(self):
+        from core import chat_chunker
+
+        self._write_log([0, 601])
+        self.assertTrue(self._ensure()["ok"])
+        os.utime(self._meta_path(), (1, 1))
+        self._write_log([0, 5, 601, 602])
+        chunks_dir = os.path.dirname(self._meta_path())
+        real_replace = os.replace
+
+        def refuse_first_chunk(src, dst):
+            if dst.endswith("chunk_0.json"):
+                raise PermissionError(13, "in use")
+            real_replace(src, dst)
+
+        def lengths():
+            result = []
+            for index in (0, 1):
+                with open(os.path.join(chunks_dir, f"chunk_{index}.json"), encoding="utf-8") as handle:
+                    result.append(len(json.load(handle)))
+            return result
+
+        with mock.patch.object(chat_chunker, "REPLACE_WAIT_SEC", 0), mock.patch.object(
+                chat_chunker.os, "replace", side_effect=refuse_first_chunk), self.assertLogs(
+                "streamvault.chat_chunker", "WARNING"):
+            self.assertTrue(self._ensure()["ok"])
+        self.assertEqual(lengths(), [1, 2])
+        self.assertTrue(self._ensure()["ok"])
+        self.assertEqual(lengths(), [2, 2])
+        self.assertEqual([name for name in os.listdir(chunks_dir) if name.endswith(".tmp")], [])
+
+    def test_absurd_timestamp_is_dropped(self):
         from core import chat_chunker
 
         self._write_log([0, 5, 12, 150])
-        with mock.patch.object(chat_chunker, "MAX_ACTIVITY_SEC", 100):
+        with mock.patch.object(chat_chunker, "MAX_CHAT_SEC", 100):
             meta = self._ensure()
         self.assertEqual(meta["activity_bin"], 10)
         self.assertEqual(meta["activity"], [2, 1])
-        self.assertEqual(sum(meta["activity"]), 3)
-        self.assertEqual(meta["total_messages"], 4)
+        self.assertEqual(meta["total_messages"], 3)
+        self.assertEqual(meta["total_chunks"], 1)
 
 
 if __name__ == "__main__":

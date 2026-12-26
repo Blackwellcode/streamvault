@@ -781,7 +781,14 @@
           bins[Math.min(79, Math.max(0, Math.floor((rel / duration) * 80)))] += count;
         };
         if (chatActivity) {
-          chatActivity.counts.forEach((count, i) => addToBin((i + 0.5) * chatActivity.seconds, count));
+          // In a short recording one count covers several bars: spread it over all of them.
+          chatActivity.counts.forEach((count, i) => {
+            const from = Math.min(79, (i * chatActivity.seconds / duration) * 80);
+            const to = Math.min(80, Math.max(from + 1e-6, ((i + 1) * chatActivity.seconds / duration) * 80));
+            for (let b = Math.floor(from); b < to; b++) {
+              bins[b] += count * (Math.min(to, b + 1) - Math.max(from, b)) / (to - from);
+            }
+          });
         } else {
           messages.forEach(item => addToBin(item.rel || 0, 1));
         }
