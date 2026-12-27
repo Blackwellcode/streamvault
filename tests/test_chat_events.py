@@ -472,6 +472,14 @@ class ChatChunkActivityTests(unittest.TestCase):
         self.assertTrue(meta["ok"], meta)
         self.assertEqual(meta["activity"], [1, 1])
 
+    def test_oversized_integer_timestamp_does_not_stop_the_whole_log(self):
+        self._write_log([0, 12])
+        with open(self.log_path, "a", encoding="utf-8") as handle:
+            handle.write('{"rel": 1%s, "user": "user", "msg": "hi"}\n' % ("0" * 400))
+        meta = self._ensure()
+        self.assertTrue(meta["ok"], meta)
+        self.assertEqual(meta["activity"], [1, 1])
+
     def test_failed_write_keeps_the_previous_chunk(self):
         from core import chat_chunker
 

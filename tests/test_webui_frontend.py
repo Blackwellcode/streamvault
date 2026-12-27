@@ -461,6 +461,22 @@ class VodPlayerLayoutTests(unittest.TestCase):
         self.assertEqual(peaks[0]["y"], 2)
         self.assertEqual(peaks[0]["h"], 12)
 
+    def test_chat_after_the_end_of_the_video_does_not_flatten_the_bar(self):
+        late = {"counts": [1] * 5 + [20] + [1] * 74 + [500] * 10, "seconds": 10}
+        messages = [{"rel": 55}] * 20 + [{"rel": 5}] + [{"rel": 850}] * 500
+        for activity, loaded in ((late, []), (None, messages)):
+            with self.subTest(activity=activity is not None):
+                calls = self._run_heatmap(activity, loaded, 800)
+                peaks = [call["x"] for call in calls if call["fillStyle"] == "#e11d48"]
+                self.assertEqual(peaks, [50])
+
+    def test_activity_strip_is_only_rendered_with_chat(self):
+        source = self._vod_source()
+        start = source.index('<div class="vod-timeline-heatmap-bar"')
+        end = source.index('<div id="vodSlotBusy"')
+        self.assertTrue(source[:start].rstrip().endswith("{% if show_chat %}"))
+        self.assertTrue(source[start:end].rstrip().endswith("{% endif %}"))
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -53,10 +53,12 @@
           <p style="color: var(--nebula-text-secondary); max-width: 440px; margin: 0; font-size: 13px;">{{ _('The video file could not be loaded or is still being transcoded.') }}</p>
           <a href="{{ back_url }}" class="ui-btn ui-btn-secondary" style="margin-top: 10px;">{{ _('Back to overview') }}</a>
         </div>
+        {% if show_chat %}
         <div class="vod-timeline-heatmap-bar" id="vodHeatmapBar" title="{{ _('Chat density & event timeline (click to jump)') }}">
           <canvas id="vodHeatmapCanvas" class="vod-heatmap-canvas" height="14"></canvas>
           <div id="vodHeatmapPins" class="vod-heatmap-pins"></div>
         </div>
+        {% endif %}
         <div id="vodSlotBusy" class="vod-slot-busy" hidden>
           <div class="vod-slot-busy-card">
             <strong>{{ _('All VOD slots are in use') }}</strong>
@@ -777,12 +779,15 @@
 
         // Compute 80 activity bins
         const bins = new Array(80).fill(0);
+        // Chat after the end of the video has no place on the bar.
         const addToBin = (rel, count) => {
+          if (rel > duration) return;
           bins[Math.min(79, Math.max(0, Math.floor((rel / duration) * 80)))] += count;
         };
         if (chatActivity) {
           // In a short recording one count covers several bars: spread it over all of them.
           chatActivity.counts.forEach((count, i) => {
+            if (i * chatActivity.seconds >= duration) return;
             const from = Math.min(79, (i * chatActivity.seconds / duration) * 80);
             const to = Math.min(80, Math.max(from + 1e-6, ((i + 1) * chatActivity.seconds / duration) * 80));
             for (let b = Math.floor(from); b < to; b++) {

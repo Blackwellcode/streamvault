@@ -118,7 +118,7 @@ def ensure_chat_chunks(
                     continue
                 try:
                     rel_sec = float(rel)
-                except (TypeError, ValueError):
+                except (TypeError, ValueError, OverflowError):
                     continue
 
                 if not math.isfinite(rel_sec) or not 0 <= rel_sec < MAX_CHAT_SEC:

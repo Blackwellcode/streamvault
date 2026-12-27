@@ -5,6 +5,10 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.4.3] - 2026-12-27
+
+Fixes for the chat next to a recording in the web player. The apps are unchanged.
+
 ### Fixed
 
 - Web player: the chat next to a recording grew past its panel and stayed at
@@ -12,6 +16,7 @@ All notable changes to this project are documented here. The format follows
 - Web player: the chat activity bar under a recording was covered by the control
   bar, so it was hardly visible and could not be clicked. It is now free, and it
   shows the whole recording at once instead of only the parts already played.
+  Clips, shared links and recordings without chat no longer show an empty bar.
 - Web player on phones and small windows: the chat activity bar was cut off or
   squeezed, and the full screen button could end up outside the player.
 - Chat replay: one broken timestamp in a chat log no longer hides the whole
