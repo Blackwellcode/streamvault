@@ -12,7 +12,7 @@ version = "0.4.3"
 # error reporting.
 sentry = ["sentry-sdk[flask]"]             # SENTRY_DSN
 # Development only, never installed on servers; CI pins the same version.
-dev = ["ruff==0.17.3"]
+dev = ["ruff==0.17.8"]
 
 # An application, not a library: uv must not try to build a wheel from it.
 [tool.uv]
